@@ -137,34 +137,28 @@ CI 会自动：
 ## 项目结构
 
 ```
-明日方舟连点器/
-├── app/
-│   ├── src/main/
-│   │   ├── java/com/autoclicker/arknights/
-│   │   │   ├── data/           # 数据模型和存储
-│   │   │   │   ├── Models.kt   # 数据类定义
-│   │   │   │   └── SettingsManager.kt  # 设置管理
-│   │   │   ├── service/        # 服务层
-│   │   │   │   ├── AutoClickAccessibilityService.kt  # 无障碍服务
-│   │   │   │   └── FloatingWindowService.kt  # 悬浮窗服务
-│   │   │   ├── ui/             # 界面层
-│   │   │   │   ├── MainActivity.kt      # 主界面
-│   │   │   │   ├── SettingsActivity.kt  # 设置页面
-│   │   │   │   └── RecordingOverlayView.kt  # 录制覆盖层
-│   │   │   └── util/            # 工具类
-│   │   │       ├── ClickUtils.kt         # 点击工具
-│   │   │       └── PermissionUtils.kt    # 权限工具
-│   │   ├── res/
-│   │   │   ├── layout/          # 布局文件
-│   │   │   ├── values/          # 资源文件
-│   │   │   └── xml/             # 无障碍服务配置
-│   │   └── AndroidManifest.xml
-│   └── build.gradle
-├── build.gradle
-├── settings.gradle
-├── gradle.properties
-└── README.md
+app/src/main/java/com/autoclicker/arknights/
+├── data/            # 数据模型与配置
+│   ├── Models.kt            # 数据类定义
+│   ├── SettingsManager.kt   # 设置持久化
+│   ├── DailyRoutine.kt      # 日常流程脚本
+│   ├── DeviceConfig.kt      # 分辨率相关配置
+│   └── PresetSchemes.kt     # 预设方案
+├── service/         # 核心服务
+│   ├── FloatingWindowService.kt      # 服务壳：生命周期、状态与对外的 API
+│   ├── ClickEngine.kt                # 连点执行引擎（循环调度、进度、反馈）
+│   ├── RecordingController.kt        # 录制：点位增删、撤回、覆盖层
+│   ├── PointPanelController.kt       # 点位列表面板与标记调整
+│   ├── TestModuleController.kt       # 测试模块面板与状态栏
+│   ├── FloatingWindowController.kt   # 悬浮窗/迷你窗创建与管理
+│   ├── NotificationHelper.kt         # 前台服务通知
+│   └── AutoClickAccessibilityService.kt  # 无障碍手势执行
+├── ui/              # 界面与自定义 View
+└── util/            # 工具类（点击、截图、OCR、权限）
 ```
+
+`FloatingWindowService` 通过 Kotlin 扩展函数把各块逻辑分到 `service/` 下的控制器文件里，
+服务本身只保留生命周期、状态字段和对外接口。
 
 ## 注意事项
 
