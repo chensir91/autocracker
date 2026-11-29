@@ -61,7 +61,7 @@ import kotlin.random.Random
 internal fun FloatingWindowService.createNotificationChannel() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         val channel = NotificationChannel(
-            CHANNEL_ID,
+            FloatingWindowService.CHANNEL_ID,
             getString(R.string.notification_channel_name),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
@@ -91,7 +91,7 @@ internal fun FloatingWindowService.createNotification(): Notification {
         else -> getString(R.string.notification_content)
     }
     
-    return NotificationCompat.Builder(this, CHANNEL_ID)
+    return NotificationCompat.Builder(this, FloatingWindowService.CHANNEL_ID)
         .setContentTitle(getString(R.string.notification_title))
         .setContentText(statusText)
         .setSmallIcon(android.R.drawable.ic_menu_edit)
@@ -115,7 +115,7 @@ internal fun FloatingWindowService.sendCompletionNotification(cycleCount: Int) {
         PendingIntent.FLAG_IMMUTABLE
     )
     
-    val notification = NotificationCompat.Builder(this, COMPLETION_CHANNEL_ID)
+    val notification = NotificationCompat.Builder(this, FloatingWindowService.COMPLETION_CHANNEL_ID)
         .setContentTitle("连点器任务完成")
         .setContentText("共执行 ${cycleCount} 次循环")
         .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -125,7 +125,7 @@ internal fun FloatingWindowService.sendCompletionNotification(cycleCount: Int) {
         .build()
     
     try {
-        notificationManager.notify(COMPLETION_NOTIFICATION_ID, notification)
+        notificationManager.notify(FloatingWindowService.COMPLETION_NOTIFICATION_ID, notification)
     } catch (e: Exception) {
         Log.e(FloatingWindowService.TAG, "Error sending completion notification", e)
     }
@@ -138,7 +138,7 @@ internal fun FloatingWindowService.sendCompletionNotification(cycleCount: Int) {
 internal fun FloatingWindowService.createCompletionNotificationChannel() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         val channel = NotificationChannel(
-            COMPLETION_CHANNEL_ID,
+            FloatingWindowService.COMPLETION_CHANNEL_ID,
             "任务完成通知",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {

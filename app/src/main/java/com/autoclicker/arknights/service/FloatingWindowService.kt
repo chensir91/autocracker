@@ -265,10 +265,10 @@ class FloatingWindowService : Service() {
     
     companion object {
         internal const val TAG = "FloatingWindowService"
-        private const val CHANNEL_ID = "autoclicker_channel"
-        private const val COMPLETION_CHANNEL_ID = "completion_channel"
-        private const val NOTIFICATION_ID = 1
-        private const val COMPLETION_NOTIFICATION_ID = 2
+        internal const val CHANNEL_ID = "autoclicker_channel"
+        internal const val COMPLETION_CHANNEL_ID = "completion_channel"
+        internal const val NOTIFICATION_ID = 1
+        internal const val COMPLETION_NOTIFICATION_ID = 2
         
         /**
          * 启动服务
