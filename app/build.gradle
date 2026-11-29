@@ -60,7 +60,9 @@ android {
             }
         }
         release {
-            minifyEnabled false
+            // R8 代码混淆 + 资源压缩，体积和反编译保护都要
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (hasSigning) {
                 signingConfig = signingConfigs.release
