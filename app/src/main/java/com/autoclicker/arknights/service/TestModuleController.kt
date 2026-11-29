@@ -131,6 +131,29 @@ internal fun FloatingWindowService.showTestModulePanel() {
         "清任务" to DailyRoutine.TestModule.MISSION
     )
     
+    // 一键日常：跑完整状态机流程（不是单模块测试）
+    val fullDailyBtn = android.widget.TextView(this).apply {
+        text = "▶ 一键日常（完整流程）"
+        setTextColor(android.graphics.Color.WHITE)
+        textSize = 16f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        setPadding(16, 16, 16, 16)
+        setBackgroundColor(android.graphics.Color.argb(220, 33, 150, 243))
+        gravity = android.view.Gravity.CENTER
+        layoutParams = android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = 8
+            bottomMargin = 4
+        }
+    }
+    fullDailyBtn.setOnClickListener {
+        hideTestModulePanel()
+        startFullDaily()
+    }
+    contentLayout.addView(fullDailyBtn)
+
     for ((name, module) in modules) {
         val btn = android.widget.TextView(this).apply {
             text = name
@@ -212,39 +235,62 @@ internal fun FloatingWindowService.hideTestModulePanel() {
  * 启动测试模块
  */
 internal fun FloatingWindowService.startTestModule(module: DailyRoutine.TestModule) {
+    val routine = setupDailyRoutine(module.name) ?: return
+    showTestStatusBar(module.name)
+    routine.startModule(module)
+}
+
+
+/**
+ * 一键日常：从「等待开始界面」一路跑到「任务领取完成」
+ * 这是 DailyRoutine 的完整状态机流程，不是单模块测试
+ */
+internal fun FloatingWindowService.startFullDaily() {
+    if (isTestRunning) {
+        Toast.makeText(this, "已有流程在跑，请先停止", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val routine = setupDailyRoutine("完整日常") ?: return
+    showTestStatusBar("完整日常")
+    Toast.makeText(this, "开始执行完整日常", Toast.LENGTH_SHORT).show()
+    routine.start()
+}
+
+
+/**
+ * 创建 DailyRoutine 并绑定回调，供单模块测试与一键日常共用
+ * @return 创建成功的实例，失败返回 null（已弹 Toast）
+ */
+private fun FloatingWindowService.setupDailyRoutine(label: String): DailyRoutine? {
     val service = AutoClickAccessibilityService.instance
     if (service == null) {
         Toast.makeText(this, "无障碍服务未启动", Toast.LENGTH_SHORT).show()
-        return
+        return null
     }
-    
+
     isTestRunning = true
-    
-    // 获取屏幕尺寸
+
     val displayMetrics = resources.displayMetrics
     val screenWidth = displayMetrics.widthPixels
     val screenHeight = displayMetrics.heightPixels
-    
-    // 创建DailyRoutine实例
-    dailyRoutine = DailyRoutine(service, screenWidth, screenHeight)
 
-    // v3.22: 显示版本号 + 错误Toast带版本前缀
+    val routine = DailyRoutine(service, screenWidth, screenHeight)
+    dailyRoutine = routine
+
     val versionName = try {
         packageManager.getPackageInfo(packageName, 0).versionName ?: "未知"
     } catch (e: Exception) { "未知" }
-    Toast.makeText(this, "丛雨工具箱 v$versionName 启动", Toast.LENGTH_SHORT).show()
-    dailyRoutine?.onError = { msg ->
+    Toast.makeText(this, "丛雨工具箱 v$versionName · $label", Toast.LENGTH_SHORT).show()
+
+    routine.onError = { msg ->
         Toast.makeText(this, "[v$versionName] $msg", Toast.LENGTH_LONG).show()
     }
-    
-    // 设置回调
-    dailyRoutine?.onAction = { action ->
+
+    routine.onAction = { action ->
         handler.post {
             when (action) {
                 is DailyRoutine.TestAction.Click -> {
-                    // 更新状态栏显示
                     updateTestStatusBar(action.x, action.y, null)
-                    // 显示红色点击标记
                     showTestClickMarker(action.x, action.y)
                 }
                 is DailyRoutine.TestAction.Wait -> {
@@ -254,40 +300,53 @@ internal fun FloatingWindowService.startTestModule(module: DailyRoutine.TestModu
                     updateTestStatusBar(null, null, "识别: ${action.stateName}")
                 }
                 is DailyRoutine.TestAction.StateChanged -> {
-                    updateTestStatusBar(null, null, null, action.state.name)
+                    updateTestStatusBar(null, null, null, stateLabel(action.state))
                 }
                 is DailyRoutine.TestAction.ModuleDone -> {
                     Toast.makeText(this, "模块完成: ${action.module}", Toast.LENGTH_SHORT).show()
-                    hideTestStatusBar()
-                    hideTestClickMarker()
-                    isTestRunning = false
-                    dailyRoutine = null
+                    finishDailyRun()
                 }
                 is DailyRoutine.TestAction.Error -> {
                     Toast.makeText(this, "错误: ${action.msg}", Toast.LENGTH_LONG).show()
-                    hideTestStatusBar()
-                    hideTestClickMarker()
-                    isTestRunning = false
-                    dailyRoutine = null
+                    finishDailyRun()
                 }
             }
         }
     }
-    
-    dailyRoutine?.onDone = {
+
+    routine.onDone = {
         handler.post {
-            hideTestStatusBar()
-            hideTestClickMarker()
-            isTestRunning = false
-            dailyRoutine = null
+            Toast.makeText(this, "✅ 完整日常已完成", Toast.LENGTH_LONG).show()
+            finishDailyRun()
         }
     }
-    
-    // 显示测试状态栏
-    showTestStatusBar(module.name)
-    
-    // 启动模块
-    dailyRoutine?.startModule(module)
+
+    return routine
+}
+
+
+/** 收尾：隐藏浮层、复位状态 */
+private fun FloatingWindowService.finishDailyRun() {
+    hideTestStatusBar()
+    hideTestClickMarker()
+    isTestRunning = false
+    dailyRoutine = null
+}
+
+
+/** 状态机状态 → 中文显示 */
+private fun stateLabel(state: DailyRoutine.DailyState): String = when (state) {
+    DailyRoutine.DailyState.WAIT_START -> "等待开始界面"
+    DailyRoutine.DailyState.WAIT_WAKE -> "开始唤醒"
+    DailyRoutine.DailyState.CLEAR_POPUPS -> "清理弹窗"
+    DailyRoutine.DailyState.BASE_COLLECT -> "基建收取"
+    DailyRoutine.DailyState.CLUE_EXCHANGE -> "线索交流"
+    DailyRoutine.DailyState.FRIEND_VISIT -> "好友访问"
+    DailyRoutine.DailyState.RECRUIT -> "公开招募"
+    DailyRoutine.DailyState.CREDIT_SHOP -> "信用商店"
+    DailyRoutine.DailyState.BATTLE_1_7 -> "刷1-7"
+    DailyRoutine.DailyState.MISSION -> "领取任务"
+    DailyRoutine.DailyState.DONE -> "已完成"
 }
 
 
