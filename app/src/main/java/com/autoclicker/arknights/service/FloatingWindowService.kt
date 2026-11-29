@@ -38,10 +38,12 @@ import com.autoclicker.arknights.data.ClickScheme
 import android.accessibilityservice.GestureDescription
 import com.autoclicker.arknights.data.OperationType
 import com.autoclicker.arknights.data.SettingsManager
+import com.autoclicker.arknights.ui.ClickFeedbackView
 import com.autoclicker.arknights.ui.DraggableFrameLayout
 import com.autoclicker.arknights.ui.MainActivity
 import com.autoclicker.arknights.ui.PointListAdapter
 import com.autoclicker.arknights.ui.RecordingOverlayView
+import com.autoclicker.arknights.ui.TestClickMarkerView
 import com.autoclicker.arknights.util.ClickUtils
 import com.autoclicker.arknights.data.DailyRoutine
 import com.autoclicker.arknights.data.DeviceConfig
@@ -2323,141 +2325,3 @@ class FloatingWindowService : Service() {
         testClickMarkerParams = null
     }
 }
-
-
-/**
- * 点击反馈视图
- * 在点击位置显示绿色圆圈
- */
-class ClickFeedbackView(context: Context) : View(context) {
-    
-    private val circlePaint = Paint().apply {
-        color = Color.parseColor("#4CAF50")  // 绿色
-        style = Paint.Style.FILL
-        isAntiAlias = true
-        alpha = 200
-    }
-    
-    private val strokePaint = Paint().apply {
-        color = Color.parseColor("#2E7D32")  // 深绿色边框
-        style = Paint.Style.STROKE
-        strokeWidth = 4f
-        isAntiAlias = true
-    }
-    
-    private val handler = Handler(Looper.getMainLooper())
-    private var hideRunnable: Runnable? = null
-    
-    private val circleRadius = 30f
-    
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        // 绘制圆圈
-        canvas.drawCircle(width / 2f, height / 2f, circleRadius, circlePaint)
-        canvas.drawCircle(width / 2f, height / 2f, circleRadius, strokePaint)
-    }
-    
-    fun showAt(x: Int, y: Int) {
-        // 取消之前的隐藏任务
-        hideRunnable?.let { handler.removeCallbacks(it) }
-        
-        // 设置位置
-        val params = layoutParams as? WindowManager.LayoutParams
-        params?.let {
-            it.x = x - 30
-            it.y = y - 30
-            it.width = 60
-            it.height = 60
-            if (context is FloatingWindowService) {
-                try {
-                    (context as FloatingWindowService).let { service ->
-                        val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                        wm.updateViewLayout(this, it)
-                    }
-                } catch (e: Exception) {}
-            }
-        }
-        
-        // 3秒后自动隐藏
-        val runnable = Runnable { hide() }
-        hideRunnable = runnable
-        handler.postDelayed(runnable, 300)
-        
-        invalidate()
-    }
-    
-    private fun hide() {
-        try {
-            if (context is FloatingWindowService) {
-                val service = context as FloatingWindowService
-                val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                wm.removeView(this)
-            }
-        } catch (e: Exception) {}
-    }
-}
-
-class TestClickMarkerView(context: Context) : View(context) {
-    
-    private val circlePaint = Paint().apply {
-        color = Color.parseColor("#F44336")  // 红色
-        style = Paint.Style.FILL
-        isAntiAlias = true
-        alpha = 200
-    }
-    
-    private val strokePaint = Paint().apply {
-        color = Color.parseColor("#B71C1C")  // 深红色边框
-        style = Paint.Style.STROKE
-        strokeWidth = 4f
-        isAntiAlias = true
-    }
-    
-    private val handler = Handler(Looper.getMainLooper())
-    private var hideRunnable: Runnable? = null
-    
-    private val circleRadius = 20f  // 40px直径
-    private val markerSize = (circleRadius * 2 + 8).toInt()  // 固定尺寸，48px
-    
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        // 绘制圆圈
-        canvas.drawCircle(width / 2f, height / 2f, circleRadius, circlePaint)
-        canvas.drawCircle(width / 2f, height / 2f, circleRadius, strokePaint)
-    }
-    
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(markerSize, markerSize)
-    }
-    
-    fun showAt(x: Int, y: Int, wm: WindowManager, params: WindowManager.LayoutParams) {
-        // 取消之前的隐藏任务
-        hideRunnable?.let { handler.removeCallbacks(it) }
-        
-        // 设置位置（用固定尺寸居中偏移）
-        params.x = x - markerSize / 2
-        params.y = y - markerSize / 2
-        
-        try {
-            wm.updateViewLayout(this, params)
-        } catch (e: Exception) {
-            Log.e("TestClickMarker", "Error updating layout", e)
-        }
-        
-        // 500ms后自动隐藏
-        val runnable = Runnable { hide(wm) }
-        hideRunnable = runnable
-        handler.postDelayed(runnable, 500)
-        
-        invalidate()
-    }
-    
-    private fun hide(wm: WindowManager) {
-        try {
-            wm.removeView(this)
-        } catch (e: Exception) {
-            Log.w("TestClickMarker", "Error removing view", e)
-        }
-    }
-}
-
