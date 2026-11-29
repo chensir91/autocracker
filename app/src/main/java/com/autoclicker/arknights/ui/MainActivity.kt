@@ -97,6 +97,17 @@ class MainActivity : AppCompatActivity() {
         
         settingsManager = SettingsManager.getInstance(this)
         
+        // 启动时把设置里的分辨率同步成真实屏幕值，避免导出的方案头写错分辨率
+        run {
+            val m = resources.displayMetrics
+            val realW = maxOf(m.widthPixels, m.heightPixels)   // 游戏横屏
+            val realH = minOf(m.widthPixels, m.heightPixels)
+            val (savedW, savedH) = settingsManager.getResolution()
+            if (savedW != realW || savedH != realH) {
+                settingsManager.saveResolution(realW, realH)
+            }
+        }
+        
         setupPointList()
         setupClickListeners()
         
