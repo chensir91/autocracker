@@ -56,82 +56,82 @@ import kotlin.random.Random
  */
 class FloatingWindowService : Service() {
     
-    private lateinit var windowManager: WindowManager
-    private lateinit var floatingView: View
-    private lateinit var miniFloatView: View  // 最小化视图
-    private var recordingMiniView: View? = null  // 录制缩小视图
-    private lateinit var layoutParams: WindowManager.LayoutParams
-    private var miniLayoutParams: WindowManager.LayoutParams? = null
-    private var recordingMiniParams: WindowManager.LayoutParams? = null  // 录制缩小布局参数
-    private var recordingOverlay: RecordingOverlayView? = null
-    private var overlayParams: WindowManager.LayoutParams? = null
-    private var overlayRestoreRunnable: Runnable? = null  // 用于取消pending的覆盖层恢复
+    internal lateinit var windowManager: WindowManager
+    internal lateinit var floatingView: View
+    internal lateinit var miniFloatView: View  // 最小化视图
+    internal var recordingMiniView: View? = null  // 录制缩小视图
+    internal lateinit var layoutParams: WindowManager.LayoutParams
+    internal var miniLayoutParams: WindowManager.LayoutParams? = null
+    internal var recordingMiniParams: WindowManager.LayoutParams? = null  // 录制缩小布局参数
+    internal var recordingOverlay: RecordingOverlayView? = null
+    internal var overlayParams: WindowManager.LayoutParams? = null
+    internal var overlayRestoreRunnable: Runnable? = null  // 用于取消pending的覆盖层恢复
     
     // 是否处于录制缩小模式
-    private var isRecordingMinimized = false
+    internal var isRecordingMinimized = false
     
     // 点击反馈视图
-    private var clickFeedbackView: ClickFeedbackView? = null
-    private var clickFeedbackParams: WindowManager.LayoutParams? = null
+    internal var clickFeedbackView: ClickFeedbackView? = null
+    internal var clickFeedbackParams: WindowManager.LayoutParams? = null
     
     // 点列表面板
-    private var pointListPanel: View? = null
-    private var pointListParams: WindowManager.LayoutParams? = null
-    private var pointListAdapter: PointListAdapter? = null
-    private var isPointListVisible = false
-    private var savedScrollPosition = 0  // 保存列表滚动位置
+    internal var pointListPanel: View? = null
+    internal var pointListParams: WindowManager.LayoutParams? = null
+    internal var pointListAdapter: PointListAdapter? = null
+    internal var isPointListVisible = false
+    internal var savedScrollPosition = 0  // 保存列表滚动位置
     // 点位调整模式
-    private var isAdjustingPoint = false
-    private var adjustingPointPosition = -1
-    private var adjustMarker: AdjustPointMarker? = null
-    private var adjustMarkerParams: WindowManager.LayoutParams? = null
-    private var pointMarker: View? = null  // 显示点位标记（不可拖动）
-    private var pointMarkerParams: WindowManager.LayoutParams? = null
-    private var pointsDotOverlay: View? = null  // 所有点位红点覆盖层
-    private var pointsDotOverlayParams: WindowManager.LayoutParams? = null
+    internal var isAdjustingPoint = false
+    internal var adjustingPointPosition = -1
+    internal var adjustMarker: AdjustPointMarker? = null
+    internal var adjustMarkerParams: WindowManager.LayoutParams? = null
+    internal var pointMarker: View? = null  // 显示点位标记（不可拖动）
+    internal var pointMarkerParams: WindowManager.LayoutParams? = null
+    internal var pointsDotOverlay: View? = null  // 所有点位红点覆盖层
+    internal var pointsDotOverlayParams: WindowManager.LayoutParams? = null
     
     // ============ 测试模块相关 ============
-    private var testModulePanel: View? = null  // 模块选择面板
-    private var testModulePanelParams: WindowManager.LayoutParams? = null
-    private var testStatusBar: View? = null  // 测试状态栏
-    private var testStatusBarParams: WindowManager.LayoutParams? = null
-    private var testClickMarker: View? = null  // 红色点击标记
-    private var testClickMarkerParams: WindowManager.LayoutParams? = null
-    private var dailyRoutine: DailyRoutine? = null  // 当前的测试运行实例
-    private var isTestRunning = false  // 是否正在测试
+    internal var testModulePanel: View? = null  // 模块选择面板
+    internal var testModulePanelParams: WindowManager.LayoutParams? = null
+    internal var testStatusBar: View? = null  // 测试状态栏
+    internal var testStatusBarParams: WindowManager.LayoutParams? = null
+    internal var testClickMarker: View? = null  // 红色点击标记
+    internal var testClickMarkerParams: WindowManager.LayoutParams? = null
+    internal var dailyRoutine: DailyRoutine? = null  // 当前的测试运行实例
+    internal var isTestRunning = false  // 是否正在测试
     
-    private val binder = LocalBinder()
-    private val handler = Handler(Looper.getMainLooper())
-    private lateinit var settingsManager: SettingsManager
+    internal val binder = LocalBinder()
+    internal val handler = Handler(Looper.getMainLooper())
+    internal lateinit var settingsManager: SettingsManager
     
     // 连点器状态
-    private var isRecording = false
-    private var isRunning = false
-    private var isPaused = false
-    private var isMinimized = false
-    private var isMiniHidden = false  // 最小化悬浮窗是否被隐藏到边缘
-    private val recordedPoints = mutableListOf<ClickPoint>()
+    internal var isRecording = false
+    internal var isRunning = false
+    internal var isPaused = false
+    internal var isMinimized = false
+    internal var isMiniHidden = false  // 最小化悬浮窗是否被隐藏到边缘
+    internal val recordedPoints = mutableListOf<ClickPoint>()
     
     // 操作历史栈，用于撤回操作
-    private sealed class PointAction {
+    internal sealed class PointAction {
         data class Added(val point: ClickPoint) : PointAction()
         data class Deleted(val point: ClickPoint, val position: Int) : PointAction()
         data class Modified(val oldPoint: ClickPoint, val position: Int) : PointAction()
     }
-    private val actionHistory = mutableListOf<PointAction>()
-    private var clickThread: Thread? = null
+    internal val actionHistory = mutableListOf<PointAction>()
+    internal var clickThread: Thread? = null
     
     // 设置
-    private var settings: AppSettings = AppSettings()
+    internal var settings: AppSettings = AppSettings()
     
     // 微停顿相关
-    private var clickCountSinceLastPause = 0
-    private var nextPauseAt = 0
+    internal var clickCountSinceLastPause = 0
+    internal var nextPauseAt = 0
     
     // 当前进度
-    private var currentStep = 0
-    private var totalSteps = 0
-    private var totalCycles = 0
+    internal var currentStep = 0
+    internal var totalSteps = 0
+    internal var totalCycles = 0
     
     // 回调接口
     var onStateChanged: ((State) -> Unit)? = null
@@ -140,7 +140,7 @@ class FloatingWindowService : Service() {
     /**
      * 同步录制overlay的点位数据，确保小红点等显示与recordedPoints一致
      */
-    private fun syncOverlayPoints() {
+    internal fun syncOverlayPoints() {
         recordingOverlay?.setPoints(recordedPoints)
         updatePointsDotOverlay()
     }
@@ -224,7 +224,7 @@ class FloatingWindowService : Service() {
     /**
      * 创建通知渠道
      */
-    private fun createNotificationChannel() {
+    internal fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
@@ -241,7 +241,7 @@ class FloatingWindowService : Service() {
     /**
      * 创建前台通知
      */
-    private fun createNotification(): Notification {
+    internal fun createNotification(): Notification {
         val pendingIntent = PendingIntent.getActivity(
             this,
             0,
@@ -268,7 +268,7 @@ class FloatingWindowService : Service() {
     /**
      * 发送任务完成通知
      */
-    private fun sendCompletionNotification(cycleCount: Int) {
+    internal fun sendCompletionNotification(cycleCount: Int) {
         val notificationManager = getSystemService(NotificationManager::class.java)
         
         val intent = Intent(this, MainActivity::class.java)
@@ -298,7 +298,7 @@ class FloatingWindowService : Service() {
     /**
      * 创建完成通知渠道
      */
-    private fun createCompletionNotificationChannel() {
+    internal fun createCompletionNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 COMPLETION_CHANNEL_ID,
@@ -316,7 +316,7 @@ class FloatingWindowService : Service() {
      * 创建悬浮窗
      */
     @SuppressLint("ClickableViewAccessibility", "InflateParams")
-    private fun createFloatingWindow() {
+    internal fun createFloatingWindow() {
         floatingView = LayoutInflater.from(this).inflate(R.layout.layout_floating_window, null)
         
         val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -402,7 +402,7 @@ class FloatingWindowService : Service() {
      * 创建最小化悬浮窗（小圆点）
      */
     @SuppressLint("ClickableViewAccessibility", "InflateParams")
-    private fun createMiniFloatingWindow() {
+    internal fun createMiniFloatingWindow() {
         miniFloatView = LayoutInflater.from(this).inflate(R.layout.layout_mini_floating, null)
         
         val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -452,7 +452,7 @@ class FloatingWindowService : Service() {
     /**
      * 隐藏最小化悬浮窗（拖到边缘时）
      */
-    private fun hideMiniWindow() {
+    internal fun hideMiniWindow() {
         try {
             windowManager.removeView(miniFloatView)
         } catch (e: Exception) {
@@ -481,7 +481,7 @@ class FloatingWindowService : Service() {
     /**
      * 最小化悬浮窗
      */
-    private fun minimizeWindow() {
+    internal fun minimizeWindow() {
         if (isRecording || isRunning) {
             Toast.makeText(this, "运行中无法最小化", Toast.LENGTH_SHORT).show()
             return
@@ -508,7 +508,7 @@ class FloatingWindowService : Service() {
     /**
      * 恢复悬浮窗
      */
-    private fun restoreWindow() {
+    internal fun restoreWindow() {
         try {
             // 如果最小化悬浮窗被隐藏到边缘，先重新显示
             if (isMiniHidden) {
@@ -532,164 +532,30 @@ class FloatingWindowService : Service() {
      * 切换录制状态
      * 【优化5】录制时悬浮窗缩小为只显示停止按钮的小条
      */
-    fun toggleRecording() {
-        isRecording = !isRecording
-        if (isRecording) {
-            // 检查无障碍服务
-            if (AutoClickAccessibilityService.instance == null) {
-                Toast.makeText(this, "无障碍服务未连接，录制时无法回放操作到游戏", Toast.LENGTH_LONG).show()
-            }
-            // 开始录制前先停止连点
-            stopClicking()
-            recordedPoints.clear()
-            onRecordingPoint?.invoke(ClickPoint(0f, 0f, -1)) // 发送清空信号
-            // 显示录制覆盖层
-            showRecordingOverlay()
-            // 【优化5】录制时缩小悬浮窗为只显示停止按钮
-            showRecordingMiniWindow()
-        } else {
-            // 【优化5】停止录制时恢复正常悬浮窗
-            hideRecordingMiniWindow()
-            // 隐藏录制覆盖层
-            hideRecordingOverlay()
-        }
-        updateButtonStates()
-        onStateChanged?.invoke(if (isRecording) State.RECORDING else State.IDLE)
-        onPointsChanged?.invoke(recordedPoints.size)
-        syncOverlayPoints()
-        Toast.makeText(
-            this,
-            if (isRecording) getString(R.string.status_recording) else getString(R.string.status_idle),
-            Toast.LENGTH_SHORT
-        ).show()
-    }
     
     /**
      * 添加录制点位（带操作类型）
      */
-    fun addRecordedPoint(x: Float, y: Float, type: OperationType = OperationType.CLICK, duration: Long = 0) {
-        if (isRecording) {
-            val point = ClickPoint(x, y, recordedPoints.size + 1, type, duration)
-            recordedPoints.add(point)
-            onRecordingPoint?.invoke(point)
-            onPointsChanged?.invoke(recordedPoints.size)
-        syncOverlayPoints()
-        }
-    }
     
     /**
      * 撤销最后一次操作（删除/修改坐标/修改时长）
      */
-    fun undoLastAction() {
-        if (actionHistory.isEmpty()) {
-            Toast.makeText(this, "没有可撤销的操作", Toast.LENGTH_SHORT).show()
-            return
-        }
-        
-        when (val action = actionHistory.removeAt(actionHistory.size - 1)) {
-            is PointAction.Deleted -> {
-                // 恢复被删除的点位
-                val insertPos = action.position.coerceAtMost(recordedPoints.size)
-                recordedPoints.add(insertPos, action.point)
-                // 重新编号
-                for (i in recordedPoints.indices) {
-                    recordedPoints[i] = recordedPoints[i].copy(order = i + 1)
-                }
-                onPointsChanged?.invoke(recordedPoints.size)
-        syncOverlayPoints()
-                pointListAdapter?.updatePoints(recordedPoints)
-                Toast.makeText(this, "已恢复删除的点位 #${action.point.order}", Toast.LENGTH_SHORT).show()
-            }
-            is PointAction.Modified -> {
-                // 恢复修改前的点位
-                if (action.position in 0 until recordedPoints.size) {
-                    recordedPoints[action.position] = action.oldPoint
-                    onPointsChanged?.invoke(recordedPoints.size)
-        syncOverlayPoints()
-                    pointListAdapter?.updatePoints(recordedPoints)
-                    Toast.makeText(this, "已恢复点位 #${action.oldPoint.order} 的修改", Toast.LENGTH_SHORT).show()
-                }
-            }
-            is PointAction.Added -> {
-                // 撤销添加的点位（录制时的撤回）
-                if (recordedPoints.isNotEmpty()) {
-                    recordedPoints.removeAt(recordedPoints.size - 1)
-                    onPointsChanged?.invoke(recordedPoints.size)
-        syncOverlayPoints()
-                    pointListAdapter?.updatePoints(recordedPoints)
-                    Toast.makeText(this, "已撤销添加的点位", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-        recordingOverlay?.setPoints(recordedPoints)
-        // 更新列表面板的空提示
-        pointListPanel?.let { panel ->
-            val tvEmpty = panel.findViewById<TextView>(R.id.tvPointListEmpty)
-            val rvList = panel.findViewById<RecyclerView>(R.id.rvPointList)
-            tvEmpty?.visibility = if (recordedPoints.isEmpty()) View.VISIBLE else View.GONE
-            rvList?.visibility = if (recordedPoints.isEmpty()) View.GONE else View.VISIBLE
-        }
-    }
     
     /**
      * 撤销最后一个点位（录制时专用）
      */
-    fun undoLastPoint() {
-        if (recordedPoints.isNotEmpty()) {
-            recordedPoints.removeAt(recordedPoints.size - 1)
-            onPointsChanged?.invoke(recordedPoints.size)
-        syncOverlayPoints()
-            Toast.makeText(this, "已撤销最后一个点位", Toast.LENGTH_SHORT).show()
-            
-            // 更新录制覆盖层
-            recordingOverlay?.setPoints(recordedPoints)
-        } else {
-            Toast.makeText(this, "没有可撤销的点位", Toast.LENGTH_SHORT).show()
-        }
-    }
     
     /**
      * 添加等待步骤
      */
-    fun addWaitStep(durationMs: Long = settings.waitDuration.toLong()) {
-        if (isRecording) {
-            val point = ClickPoint(0f, 0f, recordedPoints.size + 1, OperationType.WAIT, durationMs)
-            recordedPoints.add(point)
-            onRecordingPoint?.invoke(point)
-            onPointsChanged?.invoke(recordedPoints.size)
-        syncOverlayPoints()
-            Toast.makeText(this, "已添加等待 ${durationMs}ms", Toast.LENGTH_SHORT).show()
-        }
-    }
     
     /**
      * 添加长按步骤
      */
-    fun addLongPressPoint(x: Float, y: Float, durationMs: Long = settings.longPressDuration.toLong()) {
-        if (isRecording) {
-            val point = ClickPoint(x, y, recordedPoints.size + 1, OperationType.LONG_PRESS, durationMs)
-            recordedPoints.add(point)
-            onRecordingPoint?.invoke(point)
-            onPointsChanged?.invoke(recordedPoints.size)
-        syncOverlayPoints()
-        }
-    }
     
     /**
      * 结束录制
      */
-    fun finishRecording() {
-        isRecording = false
-        makeOverlayTouchable()
-        hideRecordingOverlay()
-        updateButtonStates()
-        onStateChanged?.invoke(State.IDLE)
-        Toast.makeText(
-            this,
-            getString(R.string.point_recorded, recordedPoints.size),
-            Toast.LENGTH_SHORT
-        ).show()
-    }
     
     /**
      * 切换开始/暂停
@@ -742,7 +608,7 @@ class FloatingWindowService : Service() {
     /**
      * 更新进度显示
      */
-    private fun updateProgressDisplay() {
+    internal fun updateProgressDisplay() {
         handler.post {
             try {
                 val tvProgress = floatingView.findViewById<TextView>(R.id.tvProgress)
@@ -761,7 +627,7 @@ class FloatingWindowService : Service() {
     /**
      * 显示点击反馈
      */
-    private fun showClickFeedback(x: Float, y: Float) {
+    internal fun showClickFeedback(x: Float, y: Float) {
         handler.post {
             if (clickFeedbackView == null) {
                 clickFeedbackView = ClickFeedbackView(this)
@@ -795,7 +661,7 @@ class FloatingWindowService : Service() {
     /**
      * 隐藏点击反馈
      */
-    private fun hideClickFeedback() {
+    internal fun hideClickFeedback() {
         handler.post {
             clickFeedbackView?.let {
                 try {
@@ -811,7 +677,7 @@ class FloatingWindowService : Service() {
     /**
      * 连点循环
      */
-    private fun runClickingLoop() {
+    internal fun runClickingLoop() {
         val service = AutoClickAccessibilityService.instance
         if (service == null) {
             Log.e(TAG, "AccessibilityService not available")
@@ -984,7 +850,7 @@ class FloatingWindowService : Service() {
     /**
      * 停止连点
      */
-    private fun stopClicking() {
+    internal fun stopClicking() {
         isRunning = false
         isPaused = false
         currentStep = 0
@@ -1023,7 +889,7 @@ class FloatingWindowService : Service() {
     /**
      * 更新按钮状态
      */
-    private fun updateButtonStates() {
+    internal fun updateButtonStates() {
         if (!::floatingView.isInitialized) return
         
         val btnRecord = floatingView.findViewById<ImageButton>(R.id.btnRecord)
@@ -1080,151 +946,28 @@ class FloatingWindowService : Service() {
      * 显示录制覆盖层
      */
     @SuppressLint("InflateParams")
-    private fun showRecordingOverlay() {
-        if (recordingOverlay != null) return
-        
-        recordingOverlay = RecordingOverlayView(this).apply {
-            onPointRecorded = { point ->
-                recordedPoints.add(point)
-                onPointsChanged?.invoke(recordedPoints.size)
-        syncOverlayPoints()
-            }
-            onPlaybackNeeded = lambda@{ x, y, type, duration, endX, endY ->
-                // WAIT 类型不需要回放，直接返回
-                if (type == OperationType.WAIT) return@lambda
-                
-                // MIUI兼容方案：直接隐藏覆盖层→派发手势→重新显示覆盖层
-                // FLAG_NOT_TOUCHABLE在MIUI上可能不生效，覆盖层仍然拦截触摸
-                temporarilyHideOverlayForPlayback(x, y, type, duration, endX, endY)
-            }
-            onUndoPoint = {
-                if (recordedPoints.isNotEmpty()) {
-                    recordedPoints.removeAt(recordedPoints.size - 1)
-                    onPointsChanged?.invoke(recordedPoints.size)
-        syncOverlayPoints()
-                }
-            }
-            onFinishRecording = {
-                finishRecording()
-            }
-        }
-        
-        overlayParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            } else {
-                @Suppress("DEPRECATION")
-                WindowManager.LayoutParams.TYPE_PHONE
-            },
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-        }
-        windowManager.addView(recordingOverlay, overlayParams)
-    }
     
     /**
      * 隐藏录制覆盖层
      */
-    private fun hideRecordingOverlay() {
-        recordingOverlay?.let {
-            try {
-                windowManager.removeView(it)
-            } catch (e: Exception) {
-                Log.e(TAG, "Error removing recording overlay", e)
-            }
-            recordingOverlay = null
-        }
-    }
     
     /**
      * 【优化5】显示录制缩小悬浮窗（只显示停止按钮）
      * 录制开始时调用，隐藏主悬浮窗，显示录制专用缩小视图
      */
     @SuppressLint("InflateParams")
-    private fun showRecordingMiniWindow() {
-        if (recordingMiniView != null) return
-        
-        val view = LayoutInflater.from(this).inflate(R.layout.layout_recording_mini, null)
-        if (view == null) return
-        recordingMiniView = view
-        
-        val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
-        
-        recordingMiniParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            windowType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 100
-            y = 300
-        }
-        
-        // 使用DraggableFrameLayout的拖动功能
-        val draggableContainer = view.findViewById<DraggableFrameLayout>(R.id.draggableContainer) ?: return
-        draggableContainer.onDrag = { dx, dy ->
-            recordingMiniParams?.x = (recordingMiniParams?.x ?: 0) + dx.toInt()
-            recordingMiniParams?.y = (recordingMiniParams?.y ?: 0) + dy.toInt()
-            recordingMiniParams?.let { windowManager.updateViewLayout(view, it) }
-        }
-        
-        // 停止按钮点击事件
-        view.findViewById<ImageButton>(R.id.btnStopRecording)?.setOnClickListener {
-            // 停止录制
-            toggleRecording()
-        }
-        
-        // 隐藏主悬浮窗
-        floatingView.visibility = View.GONE
-        isRecordingMinimized = true
-        
-        // 显示录制缩小视图
-        try {
-            windowManager.addView(view, recordingMiniParams)
-        } catch (e: Exception) {
-            Log.e(TAG, "Error showing recording mini window", e)
-        }
-    }
     
     /**
      * 【优化5】隐藏录制缩小悬浮窗，恢复主悬浮窗
      * 录制结束时调用
      */
-    private fun hideRecordingMiniWindow() {
-        recordingMiniView?.let {
-            try {
-                windowManager.removeView(it)
-            } catch (e: Exception) {
-                Log.w(TAG, "Recording mini view may already be removed", e)
-            }
-            recordingMiniView = null
-        }
-        recordingMiniParams = null
-        isRecordingMinimized = false
-        
-        // 恢复主悬浮窗
-        floatingView.visibility = View.VISIBLE
-    }
     
     /**
      * MIUI兼容方案：临时隐藏覆盖层来派发手势
      * 在MIUI上FLAG_NOT_TOUCHABLE可能不生效，覆盖层仍然会拦截触摸
      * 所以改为：removeView → dispatchGesture → 重新addView
      */
-    private fun temporarilyHideOverlayForPlayback(x: Float, y: Float, type: OperationType, duration: Long, endX: Float, endY: Float) {
+    internal fun temporarilyHideOverlayForPlayback(x: Float, y: Float, type: OperationType, duration: Long, endX: Float, endY: Float) {
         val overlay = recordingOverlay ?: return
         val params = overlayParams ?: return
         
@@ -1285,7 +1028,7 @@ class FloatingWindowService : Service() {
      * 让录制覆盖层暂时不可触摸（手势穿透到下层）
      * 用于回放时避免覆盖层捕获模拟的触摸事件
      */
-    private fun makeOverlayNotTouchable() {
+    internal fun makeOverlayNotTouchable() {
         // 取消待执行的恢复操作，防止竞争条件
         overlayRestoreRunnable?.let { handler.removeCallbacks(it) }
         overlayRestoreRunnable = null
@@ -1307,7 +1050,7 @@ class FloatingWindowService : Service() {
     /**
      * 恢复录制覆盖层为可触摸
      */
-    private fun makeOverlayTouchable() {
+    internal fun makeOverlayTouchable() {
         overlayRestoreRunnable = null
         recordingOverlay?.let {
             if (!it.isAttachedToWindow) return
@@ -1344,7 +1087,7 @@ class FloatingWindowService : Service() {
     /**
      * 打开设置页面
      */
-    private fun openSettings() {
+    internal fun openSettings() {
         val intent = Intent(this, MainActivity::class.java).apply {
             putExtra("open_settings", true)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -1522,7 +1265,7 @@ class FloatingWindowService : Service() {
      * 在屏幕上显示点位绿点标记（不可拖动）
      * 再次点击同一个点位则隐藏
      */
-    private fun showPointMarker(point: ClickPoint) {
+    internal fun showPointMarker(point: ClickPoint) {
         if (point.x <= 0 && point.y <= 0) {
             hidePointMarker()
             return
@@ -1569,7 +1312,7 @@ class FloatingWindowService : Service() {
     /**
      * 隐藏点位标记
      */
-    private fun hidePointMarker() {
+    internal fun hidePointMarker() {
         pointMarker?.let {
             try {
                 windowManager.removeView(it)
@@ -1584,7 +1327,7 @@ class FloatingWindowService : Service() {
      * 拖动绿点到新位置后点确认按钮
      */
     @SuppressLint("ClickableViewAccessibility")
-    private fun showAdjustMarker(position: Int, point: ClickPoint) {
+    internal fun showAdjustMarker(position: Int, point: ClickPoint) {
         if (point.x <= 0 && point.y <= 0) {
             Toast.makeText(this, "该点位无法调整", Toast.LENGTH_SHORT).show()
             return
@@ -1649,11 +1392,11 @@ class FloatingWindowService : Service() {
     /**
      * 显示调整确认按钮
      */
-    private var adjustConfirmView: View? = null
-    private var adjustConfirmParams: WindowManager.LayoutParams? = null
+    internal var adjustConfirmView: View? = null
+    internal var adjustConfirmParams: WindowManager.LayoutParams? = null
     
     @SuppressLint("ClickableViewAccessibility")
-    private fun showAdjustConfirmButton(windowType: Int) {
+    internal fun showAdjustConfirmButton(windowType: Int) {
         // 创建确认按钮布局
         val btnLayout = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
@@ -1720,7 +1463,7 @@ class FloatingWindowService : Service() {
         }
     }
     
-    private fun hideAdjustConfirmButton() {
+    internal fun hideAdjustConfirmButton() {
         adjustConfirmView?.let {
             try {
                 windowManager.removeView(it)
@@ -1733,7 +1476,7 @@ class FloatingWindowService : Service() {
     /**
      * 隐藏点位调整标记
      */
-    private fun hideAdjustMarker() {
+    internal fun hideAdjustMarker() {
         adjustMarker?.let {
             try {
                 windowManager.removeView(it)
@@ -1788,7 +1531,7 @@ class FloatingWindowService : Service() {
     /**
      * 显示所有点位红点覆盖层
      */
-    private fun showPointsDotOverlay() {
+    internal fun showPointsDotOverlay() {
         if (pointsDotOverlay != null) {
             // 已存在则更新
             (pointsDotOverlay as? PointsDotOverlay)?.setPoints(recordedPoints)
@@ -1828,7 +1571,7 @@ class FloatingWindowService : Service() {
     /**
      * 更新红点覆盖层数据
      */
-    private fun updatePointsDotOverlay() {
+    internal fun updatePointsDotOverlay() {
         if (pointsDotOverlay != null) {
             (pointsDotOverlay as? PointsDotOverlay)?.setPoints(recordedPoints)
         }
@@ -1837,7 +1580,7 @@ class FloatingWindowService : Service() {
     /**
      * 隐藏所有点位红点覆盖层
      */
-    private fun hidePointsDotOverlay() {
+    internal fun hidePointsDotOverlay() {
         pointsDotOverlay?.let {
             try {
                 windowManager.removeView(it)
@@ -2044,7 +1787,7 @@ class FloatingWindowService : Service() {
     /**
      * 启动测试模块
      */
-    private fun startTestModule(module: DailyRoutine.TestModule) {
+    internal fun startTestModule(module: DailyRoutine.TestModule) {
         val service = AutoClickAccessibilityService.instance
         if (service == null) {
             Toast.makeText(this, "无障碍服务未启动", Toast.LENGTH_SHORT).show()
@@ -2129,7 +1872,7 @@ class FloatingWindowService : Service() {
      * 内容: 左侧行为、中间状态、右侧"正在测试"+停止按钮
      */
     @SuppressLint("InflateParams")
-    private fun showTestStatusBar(moduleName: String) {
+    internal fun showTestStatusBar(moduleName: String) {
         if (testStatusBar != null) return
         
         val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -2227,7 +1970,7 @@ class FloatingWindowService : Service() {
     /**
      * 更新测试状态栏
      */
-    private fun updateTestStatusBar(
+    internal fun updateTestStatusBar(
         clickX: Int?,
         clickY: Int?,
         actionText: String?,
@@ -2255,7 +1998,7 @@ class FloatingWindowService : Service() {
     /**
      * 隐藏测试状态栏
      */
-    private fun hideTestStatusBar() {
+    internal fun hideTestStatusBar() {
         testStatusBar?.let {
             try {
                 windowManager.removeView(it)
@@ -2276,7 +2019,7 @@ class FloatingWindowService : Service() {
      * 显示红色点击标记
      */
     @SuppressLint("InflateParams")
-    private fun showTestClickMarker(x: Int, y: Int) {
+    internal fun showTestClickMarker(x: Int, y: Int) {
         // 每次点击都创建新的标记视图
         hideTestClickMarker()
         
@@ -2313,7 +2056,7 @@ class FloatingWindowService : Service() {
     /**
      * 隐藏红色点击标记
      */
-    private fun hideTestClickMarker() {
+    internal fun hideTestClickMarker() {
         testClickMarker?.let {
             try {
                 windowManager.removeView(it)
