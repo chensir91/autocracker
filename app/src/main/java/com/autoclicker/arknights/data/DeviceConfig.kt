@@ -172,6 +172,42 @@ object DeviceConfig {
     /** 访问下位搜索区域 (85-97%, 88-97%) ✅跨设备稳定 */
     val VISIT_NEXT_AREA = PctRect(85f, 88f, 97f, 97f)
     
+    // ---- 以下为 v3.30 真机录制实测（2400×1080）----
+    
+    /** 会客室界面左下角「好友」按钮 ✅实测 (100,760)/(2400,1080) */
+    val FRIEND_ENTRY = PctCoord(4.2f, 70.4f)
+    
+    /** 「好友」按钮的 OCR 搜索区域（左下角，避开其他文字） */
+    val FRIEND_ENTRY_OCR_AREA = PctRect(0f, 58f, 14f, 82f)
+    
+    /** 好友面板里「好友列表」✅实测 (119,334) */
+    val FRIEND_LIST = PctCoord(5.0f, 30.9f)
+    
+    /** 「好友列表」OCR 搜索区域（左侧竖排按钮） */
+    val FRIEND_LIST_OCR_AREA = PctRect(0f, 20f, 18f, 42f)
+    
+    /** 好友列表第一行右侧「倒数第二个」按钮（三条线）✅实测 (1627,244)
+     *  点它直接进对方基建，之后的「访问下位」出现在右下角 */
+    val FRIEND_ROW1_MORE = PctCoord(67.8f, 22.6f)
+    
+    /** 好友基建右下角「访问下位」✅实测 (2211,938)/(2219,922) */
+    val VISIT_NEXT = PctCoord(92.3f, 86.0f)
+    
+    /** 「访问下位」OCR 搜索区域（右下角） */
+    val VISIT_NEXT_OCR_AREA = PctRect(75f, 74f, 100f, 96f)
+    
+    /** 左上角小房子（打开导航栏）✅实测 (453,46) */
+    val NAV_HOME_TAB = PctCoord(18.9f, 4.3f)
+    
+    /** 小房子 OCR 搜索区域 */
+    val NAV_HOME_TAB_AREA = PctRect(8f, 0f, 34f, 12f)
+    
+    /** 导航栏「公开招募」✅实测 (1660,431)，y 有偏差用 OCR 兜底 */
+    val NAV_RECRUIT = PctCoord(69.2f, 36.0f)
+    
+    /** 「公开招募」OCR 搜索区域（导航栏右半侧） */
+    val NAV_RECRUIT_OCR_AREA = PctRect(52f, 20f, 88f, 46f)
+    
     // ============ 公招 ============
     
     /** 公招入口 — 从导航栏直接点 */

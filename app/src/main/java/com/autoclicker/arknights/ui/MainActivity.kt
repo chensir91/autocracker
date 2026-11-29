@@ -632,7 +632,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
         
-        val (screenWidth, screenHeight) = settingsManager.getResolution()
+        // 导出时必须用真实屏幕尺寸，否则外部按错误分辨率换算会把坐标算偏
+        val metrics = resources.displayMetrics
+        val screenWidth = maxOf(metrics.widthPixels, metrics.heightPixels)   // 游戏横屏
+        val screenHeight = minOf(metrics.widthPixels, metrics.heightPixels)
         
         // 构建导出数据
         val sb = StringBuilder()

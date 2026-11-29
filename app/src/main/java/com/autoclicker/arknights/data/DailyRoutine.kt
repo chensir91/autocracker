@@ -753,64 +753,128 @@ class DailyRoutine(
     }
     
     /**
-     * ⑤ 线索交流（简化版）— 进入会客室后直接点好友进访问
-     * TODO: 完整线索交流逻辑待用户提供截图后补充
-     * → 下一状态: FRIEND_VISIT
+     * ⑤ 好友线索交流 — v3.30 真机实测重写
+     * 会客室左下「好友」→「好友列表」→ 第一行右侧倒数第二个按钮 → 进入对方基建
+     * → 下一状态: FRIEND_VISIT（在对方基建里循环点「访问下位」）
      */
     private fun handleClueExchange(): DailyState {
-        log("=== 线索交流（简化版）===")
+        log("=== 好友线索交流 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.CLUE_EXCHANGE))
-        
-        // 简化版：在会客室界面直接点好友进入访问
-        // TODO: 完整流程应包含线索传递、参与线索交流等操作
-        log("⚠️ 线索交流为简化版，直接点好友进访问")
+        delay(800)
+
+        // Step 1: 会客室左下角「好友」
+        val entry = waitForOcrText(
+            "好友", DeviceConfig.FRIEND_ENTRY_OCR_AREA, timeoutMs = 8000, intervalMs = 500
+        )
+        if (entry != null) {
+            log("✅ OCR找到「好友」→ 点击 (${entry.first}, ${entry.second})")
+            clickAbs(entry.first, entry.second)
+        } else {
+            log("⚠️ 未识别到「好友」→ 固定坐标兜底")
+            click(DeviceConfig.FRIEND_ENTRY)
+        }
         delay(1000)
-        
-        click(DeviceConfig.MEETING_FRIEND)
-        delay(2000)
-        
+
+        // Step 2: 「好友列表」
+        val list = waitForOcrText(
+            "好友列表", DeviceConfig.FRIEND_LIST_OCR_AREA, timeoutMs = 8000, intervalMs = 500
+        )
+        if (list != null) {
+            log("✅ OCR找到「好友列表」→ 点击 (${list.first}, ${list.second})")
+            clickAbs(list.first, list.second)
+        } else {
+            log("⚠️ 未识别到「好友列表」→ 固定坐标兜底")
+            click(DeviceConfig.FRIEND_LIST)
+        }
+        delay(2500)
+
+        // Step 3: 第一行右侧倒数第二个按钮（图标无文字，只能按坐标）
+        log("点击第一行右侧「倒数第二个」按钮 → 进入对方基建")
+        click(DeviceConfig.FRIEND_ROW1_MORE)
+        delay(3000)
+
         return DailyState.FRIEND_VISIT
     }
-    
+
     /**
-     * ⑥ 好友访问 — 循环搜索"访问下位"橙按钮→完成后点小房子→点公开招募
-     * → 下一状态: RECRUIT
+     * ⑥ 好友访问 — 在对方基建里循环点「访问下位」，直到按钮不再出现或达到上限
+     * v3.30: 改为 OCR 识别文字（按钮位置随主题/分辨率变化），坐标作兜底
      */
     private fun handleFriendVisit(): DailyState {
         log("=== 好友访问 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.FRIEND_VISIT))
-        
-        // 循环搜索"访问下位"橙按钮
-        var visitCount = 0
-        for (i in 1..MAX_FRIEND_VISITS) {
-            if (!isRunning) return DailyState.DONE
-            checkPaused()
-            
-            val found = checkColorInArea(DeviceConfig.VISIT_NEXT_AREA, DeviceConfig.COLOR_VISIT_NEXT)
-            if (found != null) {
-                log("✅ 找到访问下位 → 点击 (${found.first}, ${found.second})")
-                clickAbs(found.first, found.second)
-                visitCount++
-                delay(2000)
-            } else {
-                log("✅ 访问下位按钮未找到，已访问 $visitCount 位好友")
-                break
-            }
+
+        val visits = doFriendVisits()
+
+        // 点左上角小房子 → 打开导航栏
+        log("点小房子打开导航栏")
+        val homeTab = checkOcrText("首页", DeviceConfig.NAV_HOME_TAB_AREA)
+        if (homeTab != null) {
+            clickAbs(homeTab.first, homeTab.second)
+        } else {
+            click(DeviceConfig.NAV_HOME_TAB)
         }
-        
-        // 点左上角小房子 → 出导航栏
-        log("点小房子回导航")
-        click(DeviceConfig.NAV_HOME)
         delay(1500)
-        
-        // 点导航栏中上方"公开招募"
-        log("点公开招募进公招")
-        click(DeviceConfig.NAV_BAR_RECRUIT)
-        delay(2000)
-        
+
+        // 导航栏「公开招募」
+        openRecruitFromNav()
+
+        log("✅ 好友访问完成，共访问 $visits 位好友")
         return DailyState.RECRUIT
     }
-    
+
+    /**
+     * 访问下位循环：识「访问下位」→ 点击 → 等 1s → 再等下一次出现
+     * 按钮消失或达到次数上限即退出
+     * @return 实际访问次数
+     */
+    private fun doFriendVisits(): Int {
+        var visits = 0
+        for (i in 1..MAX_FRIEND_VISITS) {
+            if (!isRunning) break
+            checkPaused()
+
+            // 每次访问后对方基建要加载几秒，给足等待时间
+            val pos = waitForOcrText(
+                "访问下位", DeviceConfig.VISIT_NEXT_OCR_AREA,
+                timeoutMs = 20000, intervalMs = 1000
+            )
+
+            if (pos != null) {
+                log("✅ 找到「访问下位」→ 点击 (${pos.first}, ${pos.second})")
+                clickAbs(pos.first, pos.second)
+            } else {
+                // OCR 没找到时用颜色兜底（橙色按钮）
+                val byColor = checkColorInArea(DeviceConfig.VISIT_NEXT_AREA, DeviceConfig.COLOR_VISIT_NEXT)
+                if (byColor != null) {
+                    log("⚠️ OCR未命中 → 颜色兜底点击")
+                    clickAbs(byColor.first, byColor.second)
+                } else {
+                    log("✅ 「访问下位」已消失，访问结束（共 $visits 位）")
+                    break
+                }
+            }
+            visits++
+            delay(1200)
+        }
+        return visits
+    }
+
+    /** 从导航栏进入公开招募 */
+    private fun openRecruitFromNav() {
+        val recruit = waitForOcrText(
+            "公开招募", DeviceConfig.NAV_RECRUIT_OCR_AREA, timeoutMs = 8000, intervalMs = 500
+        )
+        if (recruit != null) {
+            log("✅ OCR找到「公开招募」→ 点击 (${recruit.first}, ${recruit.second})")
+            clickAbs(recruit.first, recruit.second)
+        } else {
+            log("⚠️ 未识别到「公开招募」→ 固定坐标兜底")
+            click(DeviceConfig.NAV_RECRUIT)
+        }
+        delay(2000)
+    }
+
     /**
      * ⑦ 公招 — 优先领取已完成→处理空槽设9h→箭头回主界面→点信用商店
      * → 下一状态: CREDIT_SHOP
@@ -1439,37 +1503,25 @@ class DailyRoutine(
     }
     
     private fun runFriendVisitModule() {
+        currentState = DailyState.CLUE_EXCHANGE
+        onAction?.invoke(TestAction.StateChanged(currentState))
+        log("=== [测试] 好友线索交流（从会客室开始） ===")
+
+        handleClueExchange()
+        if (!isRunning) {
+            onAction?.invoke(TestAction.ModuleDone(TestModule.FRIEND_VISIT))
+            return
+        }
+
         currentState = DailyState.FRIEND_VISIT
         onAction?.invoke(TestAction.StateChanged(currentState))
-        log("=== [测试] 好友访问（请在会客室/好友界面） ===")
-        
-        var visitCount = 0
-        for (i in 1..MAX_FRIEND_VISITS) {
-            if (!isRunning) break
-            checkPaused()
-            val found = checkColorInArea(DeviceConfig.VISIT_NEXT_AREA, DeviceConfig.COLOR_VISIT_NEXT)
-            if (found != null) {
-                log("访问下位 → 点击")
-                clickAbs(found.first, found.second)
-                visitCount++
-                delay(2000)
-            } else {
-                break
-            }
-        }
-        
-        log("✅ 好友访问完成，共访问 $visitCount 位")
-        
-        // 点小房子→公开招募
-        click(DeviceConfig.NAV_HOME)
-        delay(1500)
-        click(DeviceConfig.NAV_BAR_RECRUIT)
-        delay(2000)
-        
-        log("✅ 好友访问模块完成")
+
+        val visits = doFriendVisits()
+
+        log("✅ 好友线索交流完成，共访问 $visits 位")
         onAction?.invoke(TestAction.ModuleDone(TestModule.FRIEND_VISIT))
     }
-    
+
     private fun runRecruitModule() {
         currentState = DailyState.RECRUIT
         onAction?.invoke(TestAction.StateChanged(currentState))
