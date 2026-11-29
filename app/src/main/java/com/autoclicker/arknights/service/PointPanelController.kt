@@ -45,6 +45,7 @@ import com.autoclicker.arknights.ui.ClickFeedbackView
 import com.autoclicker.arknights.ui.DraggableFrameLayout
 import com.autoclicker.arknights.ui.MainActivity
 import com.autoclicker.arknights.ui.PointListAdapter
+import com.autoclicker.arknights.ui.PointsDotOverlay
 import com.autoclicker.arknights.ui.RecordingOverlayView
 import com.autoclicker.arknights.ui.TestClickMarkerView
 import com.autoclicker.arknights.util.ClickUtils
@@ -207,7 +208,7 @@ internal fun FloatingWindowService.hidePointListPanel() {
  * 在屏幕上显示点位绿点标记（不可拖动）
  * 再次点击同一个点位则隐藏
  */
-internal fun showPointMarker(point: ClickPoint) {
+internal fun FloatingWindowService.showPointMarker(point: ClickPoint) {
     if (point.x <= 0 && point.y <= 0) {
         hidePointMarker()
         return
@@ -255,7 +256,7 @@ internal fun showPointMarker(point: ClickPoint) {
 /**
  * 隐藏点位标记
  */
-internal fun hidePointMarker() {
+internal fun FloatingWindowService.hidePointMarker() {
     pointMarker?.let {
         try {
             windowManager.removeView(it)
@@ -271,7 +272,7 @@ internal fun hidePointMarker() {
  * 拖动绿点到新位置后点确认按钮
  */
 @SuppressLint("ClickableViewAccessibility")
-internal fun showAdjustMarker(position: Int, point: ClickPoint) {
+internal fun FloatingWindowService.showAdjustMarker(position: Int, point: ClickPoint) {
     if (point.x <= 0 && point.y <= 0) {
         Toast.makeText(this, "该点位无法调整", Toast.LENGTH_SHORT).show()
         return
@@ -335,7 +336,8 @@ internal fun showAdjustMarker(position: Int, point: ClickPoint) {
 
 
 @SuppressLint("ClickableViewAccessibility")
-internal fun showAdjustConfirmButton(windowType: Int) {
+internal fun FloatingWindowService.showAdjustConfirmButton(windowType: Int) {
+    val service = this
     // 创建确认按钮布局
     val btnLayout = android.widget.LinearLayout(this).apply {
         orientation = android.widget.LinearLayout.VERTICAL
@@ -384,7 +386,7 @@ internal fun showAdjustConfirmButton(windowType: Int) {
                 recordedPoints[adjustingPointPosition] = recordedPoints[adjustingPointPosition].copy(x = newX, y = newY)
                 onPointsChanged?.invoke(recordedPoints.size)
     syncOverlayPoints()
-                Toast.makeText(this@FloatingWindowService, "坐标已更新", Toast.LENGTH_SHORT).show()
+                Toast.makeText(service, "坐标已更新", Toast.LENGTH_SHORT).show()
             }
         }
         hideAdjustMarker()
@@ -403,7 +405,7 @@ internal fun showAdjustConfirmButton(windowType: Int) {
 }
 
 
-internal fun hideAdjustConfirmButton() {
+internal fun FloatingWindowService.hideAdjustConfirmButton() {
     adjustConfirmView?.let {
         try {
             windowManager.removeView(it)
@@ -417,7 +419,7 @@ internal fun hideAdjustConfirmButton() {
 /**
  * 隐藏点位调整标记
  */
-internal fun hideAdjustMarker() {
+internal fun FloatingWindowService.hideAdjustMarker() {
     adjustMarker?.let {
         try {
             windowManager.removeView(it)
@@ -434,7 +436,7 @@ internal fun hideAdjustMarker() {
 /**
  * 显示所有点位红点覆盖层
  */
-internal fun showPointsDotOverlay() {
+internal fun FloatingWindowService.showPointsDotOverlay() {
     if (pointsDotOverlay != null) {
         // 已存在则更新
         (pointsDotOverlay as? PointsDotOverlay)?.setPoints(recordedPoints)
@@ -475,7 +477,7 @@ internal fun showPointsDotOverlay() {
 /**
  * 更新红点覆盖层数据
  */
-internal fun updatePointsDotOverlay() {
+internal fun FloatingWindowService.updatePointsDotOverlay() {
     if (pointsDotOverlay != null) {
         (pointsDotOverlay as? PointsDotOverlay)?.setPoints(recordedPoints)
     }
@@ -485,7 +487,7 @@ internal fun updatePointsDotOverlay() {
 /**
  * 隐藏所有点位红点覆盖层
  */
-internal fun hidePointsDotOverlay() {
+internal fun FloatingWindowService.hidePointsDotOverlay() {
     pointsDotOverlay?.let {
         try {
             windowManager.removeView(it)

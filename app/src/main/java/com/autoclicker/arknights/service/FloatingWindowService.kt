@@ -1077,40 +1077,6 @@ class FloatingWindowService : Service() {
      * 所有点位红点覆盖层
      * 全屏透明View，在所有有坐标的点位中心画小红点
      */
-    class PointsDotOverlay(context: Context) : View(context) {
-        
-        private val redDotPaint = Paint().apply {
-            color = Color.argb(200, 244, 67, 54)  // 半透明红色
-            style = Paint.Style.FILL
-            isAntiAlias = true
-        }
-        
-        private var points: List<ClickPoint> = emptyList()
-        
-        fun setPoints(points: List<ClickPoint>) {
-            this.points = points
-            invalidate()
-        }
-        
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            for (point in points) {
-                if (point.x > 0 && point.y > 0) {
-                    when (point.type) {
-                        OperationType.SWIPE, OperationType.LONG_PRESS_DRAG -> {
-                            canvas.drawCircle(point.x, point.y, 6f, redDotPaint)
-                            if (point.endX > 0 && point.endY > 0) {
-                                canvas.drawCircle(point.endX, point.endY, 6f, redDotPaint)
-                            }
-                        }
-                        else -> {
-                            canvas.drawCircle(point.x, point.y, 6f, redDotPaint)
-                        }
-                    }
-                }
-            }
-        }
-    }
     
     /**
      * 点位调整标记视图
