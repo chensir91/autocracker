@@ -56,6 +56,9 @@ import kotlin.random.Random
  * 移除定时功能（Android 14闪退修复）
  */
 class FloatingWindowService : Service() {
+
+    /** 供扩展函数判断悬浮窗是否已创建（扩展里访问不到 lateinit 的后端字段） */
+    internal fun isFloatingViewReady(): Boolean = this::floatingView.isInitialized
     
     internal lateinit var windowManager: WindowManager
     internal lateinit var floatingView: View
