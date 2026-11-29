@@ -34,6 +34,9 @@ import com.autoclicker.arknights.data.SettingsManager
 import com.autoclicker.arknights.databinding.ActivityMainBinding
 import com.autoclicker.arknights.service.AutoClickAccessibilityService
 import com.autoclicker.arknights.service.FloatingWindowService
+import com.autoclicker.arknights.service.toggleStartPause
+import com.autoclicker.arknights.service.togglePause
+import com.autoclicker.arknights.service.stop
 import com.autoclicker.arknights.service.showMiniWindowIfHidden
 import com.autoclicker.arknights.service.toggleRecording
 import com.autoclicker.arknights.util.PermissionUtils

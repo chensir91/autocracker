@@ -381,7 +381,7 @@ internal fun FloatingWindowService.stopClicking() {
  * 更新按钮状态
  */
 internal fun FloatingWindowService.updateButtonStates() {
-    if (!::floatingView.isInitialized) return
+    if (!isFloatingViewReady()) return
     
     val btnRecord = floatingView.findViewById<ImageButton>(R.id.btnRecord)
     val btnStartPause = floatingView.findViewById<ImageButton>(R.id.btnStartPause)
