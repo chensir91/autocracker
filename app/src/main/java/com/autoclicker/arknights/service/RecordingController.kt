@@ -249,7 +249,7 @@ internal fun FloatingWindowService.hideRecordingOverlay() {
         try {
             windowManager.removeView(it)
         } catch (e: Exception) {
-            Log.e(TAG, "Error removing recording overlay", e)
+            Log.e(FloatingWindowService.TAG, "Error removing recording overlay", e)
         }
         recordingOverlay = null
     }
@@ -303,7 +303,7 @@ internal fun FloatingWindowService.showRecordingMiniWindow() {
     try {
         windowManager.addView(view, recordingMiniParams)
     } catch (e: Exception) {
-        Log.e(TAG, "Error showing recording mini window", e)
+        Log.e(FloatingWindowService.TAG, "Error showing recording mini window", e)
     }
 }
 
@@ -312,7 +312,7 @@ internal fun FloatingWindowService.hideRecordingMiniWindow() {
         try {
             windowManager.removeView(it)
         } catch (e: Exception) {
-            Log.w(TAG, "Recording mini view may already be removed", e)
+            Log.w(FloatingWindowService.TAG, "Recording mini view may already be removed", e)
         }
         recordingMiniView = null
     }

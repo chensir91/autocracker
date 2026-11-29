@@ -34,6 +34,7 @@ import com.autoclicker.arknights.data.SettingsManager
 import com.autoclicker.arknights.databinding.ActivityMainBinding
 import com.autoclicker.arknights.service.AutoClickAccessibilityService
 import com.autoclicker.arknights.service.FloatingWindowService
+import com.autoclicker.arknights.service.toggleRecording
 import com.autoclicker.arknights.util.PermissionUtils
 import com.google.android.material.tabs.TabLayout
 
