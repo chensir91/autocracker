@@ -48,6 +48,7 @@ import com.autoclicker.arknights.ui.PointListAdapter
 import com.autoclicker.arknights.ui.RecordingOverlayView
 import com.autoclicker.arknights.ui.TestClickMarkerView
 import com.autoclicker.arknights.util.ClickUtils
+import com.autoclicker.arknights.util.ScreenUtils
 import kotlin.random.Random
 
 /**
@@ -270,9 +271,8 @@ private fun FloatingWindowService.setupDailyRoutine(label: String): DailyRoutine
 
     isTestRunning = true
 
-    val displayMetrics = resources.displayMetrics
-    val screenWidth = displayMetrics.widthPixels
-    val screenHeight = displayMetrics.heightPixels
+    // 用真实物理分辨率（displayMetrics 会被系统显示缩放影响）
+    val (screenWidth, screenHeight) = ScreenUtils.realSize(this)
 
     val routine = DailyRoutine(service, screenWidth, screenHeight)
     dailyRoutine = routine

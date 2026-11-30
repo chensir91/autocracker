@@ -222,6 +222,73 @@ object DeviceConfig {
     /** 公招确认按钮 ⚠️与信用确认购买坐标重叠！需状态机区分 */
     val RECRUIT_CONFIRM = PctCoord(71.4f, 79.1f)
     
+    // ---- 以下为 v3.32 公招真机实测（2400×1080，2×2 网格）----
+    
+    /** 列表页 4 个「聘用候选人」按钮（有结果可领时） */
+    val RECRUIT_HIRE_BUTTONS = listOf(
+        PctCoord(30.2f, 54.6f),
+        PctCoord(69.5f, 54.6f),
+        PctCoord(30.2f, 92.7f),
+        PctCoord(69.5f, 92.7f)
+    )
+    
+    /** 列表页 4 个「开始招募干员」按钮（空位） */
+    val RECRUIT_SLOT_BUTTONS = listOf(
+        PctCoord(30.6f, 43.0f),
+        PctCoord(69.4f, 43.0f),
+        PctCoord(30.6f, 81.6f),
+        PctCoord(69.4f, 81.6f)
+    )
+    
+    /** 招募列表整体区域（OCR 找「聘用候选人」「开始招募干员」） */
+    val RECRUIT_LIST_OCR_AREA = PctRect(0f, 12f, 100f, 100f)
+    
+    /** 结算动画右上角 SKIP 按钮 */
+    val RECRUIT_SKIP_BTN = PctCoord(97.2f, 6.2f)
+    
+    /** SKIP 按钮 OCR 搜索区域 */
+    val RECRUIT_SKIP_AREA = PctRect(88f, 0f, 100f, 14f)
+    
+    /** 结算界面中央（点一下关闭） */
+    val RECRUIT_RESULT_CENTER = PctCoord(50f, 50f)
+    
+    /** 招募详情页 5 个标签按钮位置（3 上 2 下） */
+    val RECRUIT_TAG_SLOTS = listOf(
+        PctCoord(37.0f, 56.7f),
+        PctCoord(48.0f, 56.7f),
+        PctCoord(58.9f, 56.7f),
+        PctCoord(37.0f, 65.5f),
+        PctCoord(48.0f, 65.5f)
+    )
+    
+    /** 标签 OCR 区域（只框 5 个标签，避免识别到「职业需求」等说明文字） */
+    val RECRUIT_TAG_OCR_AREA = PctRect(31f, 52f, 63f, 70f)
+    
+    /** 刷新标签的圆形按钮 ✅蓝色=可刷，灰色=人脉资源联络中 */
+    val RECRUIT_REFRESH_BTN = PctCoord(70.0f, 55.6f)
+    
+    /** 刷新按钮区域（OCR 判别「点击刷新标签」/「人脉资源联络中」） */
+    val RECRUIT_REFRESH_OCR_AREA = PctRect(60f, 46f, 84f, 68f)
+    
+    /** 招募时限「01」下方的下箭头 — 点一下 01:00 直接跳到 09:00 ✅实测 */
+    val RECRUIT_HOUR_DOWN = PctCoord(37.8f, 42.5f)
+    
+    /** 详情页右下角蓝色带勾确认按钮 */
+    val RECRUIT_CONFIRM_BTN = PctCoord(71.3f, 82.9f)
+    
+    /** 必出 4★ 以上的特殊标签，顺序即优先级（高级资深 > 资深 > …） */
+    val RECRUIT_SPECIAL_TAGS = listOf(
+        "高级资深干员",
+        "资深干员",
+        "特种",
+        "削弱",
+        "位移",
+        "快速复活",
+        "爆发",
+        "控场",
+        "召唤"
+    )
+    
     /** 公招SKIP动画按钮 ⚠️需验证 */
     val RECRUIT_SKIP = PctCoord(50f, 90f)
     

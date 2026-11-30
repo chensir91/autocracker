@@ -453,6 +453,75 @@ class DailyRoutine(
         return null
     }
     
+    /** 在区域内找出所有包含目标文字的位置（屏幕坐标，按从上到下、从左到右排序） */
+    private fun ocrFindAll(targetText: String, area: DeviceConfig.PctRect): List<Pair<Int, Int>> {
+        val bmp = screenshot() ?: return emptyList()
+        val absArea = screenToBmpRect(area, bmp)
+        val hits = OcrHelper.recognizeText(bmp).filter {
+            it.text.replace(" ", "").contains(targetText) &&
+                android.graphics.Rect.intersects(it.boundingBox, absArea)
+        }.map {
+            val cx = it.boundingBox.left + it.boundingBox.width() / 2
+            val cy = it.boundingBox.top + it.boundingBox.height() / 2
+            bmpToScreen(cx, cy, bmp)
+        }.sortedWith(compareBy({ p -> p.second }, { p -> p.first }))
+        bmp.recycle()
+        return hits
+    }
+
+    /**
+     * 在 5 个标签里找「必出 4★ 以上」的特殊标签，按 DeviceConfig.RECRUIT_SPECIAL_TAGS 的顺序取最稀有的
+     * @return 标签中心屏幕坐标，没有特殊标签返回 null
+     */
+    private fun findSpecialTag(): Pair<Int, Int>? {
+        val bmp = screenshot() ?: return null
+        val absArea = screenToBmpRect(DeviceConfig.RECRUIT_TAG_OCR_AREA, bmp)
+        val blocks = OcrHelper.recognizeText(bmp).filter {
+            android.graphics.Rect.intersects(it.boundingBox, absArea)
+        }
+
+        var found: Pair<Int, Int>? = null
+        for (tag in DeviceConfig.RECRUIT_SPECIAL_TAGS) {
+            val hit = blocks.firstOrNull { it.text.replace(" ", "").contains(tag) }
+            if (hit != null) {
+                val cx = hit.boundingBox.left + hit.boundingBox.width() / 2
+                val cy = hit.boundingBox.top + hit.boundingBox.height() / 2
+                found = bmpToScreen(cx, cy, bmp)
+                log("🎯 命中特殊标签「$tag」→ (${found.first}, ${found.second})")
+                break
+            }
+        }
+        if (found == null) {
+            log("本轮标签: ${blocks.joinToString(" / ") { it.text }}")
+        }
+        bmp.recycle()
+        return found
+    }
+
+    /**
+     * 刷新标签是否可用：蓝色「点击刷新标签」= 可刷；「人脉资源联络中」= 次数已用尽
+     * @return 点击了刷新返回 true
+     */
+    private fun clickRefreshIfAvailable(): Boolean {
+        val bmp = screenshot() ?: return false
+        val absArea = screenToBmpRect(DeviceConfig.RECRUIT_REFRESH_OCR_AREA, bmp)
+        val blocks = OcrHelper.recognizeText(bmp).filter {
+            android.graphics.Rect.intersects(it.boundingBox, absArea)
+        }
+        val exhausted = blocks.any { it.text.contains("人脉") || it.text.contains("联络中") }
+        val canRefresh = blocks.any { it.text.contains("刷新标签") }
+        bmp.recycle()
+
+        return if (canRefresh && !exhausted) {
+            log("🔄 刷新标签（联络次数可用）")
+            click(DeviceConfig.RECRUIT_REFRESH_BTN)
+            true
+        } else {
+            log("⛔ 无刷新次数（人脉资源联络中）")
+            false
+        }
+    }
+
     /** 等待识色条件满足（单点轮询） */
     private fun waitForColor(
         coord: DeviceConfig.PctCoord,
@@ -908,67 +977,109 @@ class DailyRoutine(
     }
 
     /**
-     * ⑦ 公招 — 优先领取已完成→处理空槽设9h→箭头回主界面→点信用商店
+     * ⑦ 公招 — v3.32 按真机实测重写
+     * 第一步：领取 4 个已完成的招募（聘用候选人 → SKIP → 等3s → 点中间关闭）×4
+     * 第二步：4 个空位各开一次招募：选最稀有特殊标签 → 9 小时 → 确认
      * → 下一状态: CREDIT_SHOP
      */
     private fun handleRecruit(): DailyState {
         log("=== 公招 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.RECRUIT))
-        
-        var handledSlots = 0
-        
-        for (round in 1..MAX_RECRUIT_SLOTS) {
+        delay(800)
+
+        collectRecruitCandidates()
+
+        for (i in 1..4) {
             if (!isRunning) return DailyState.DONE
             checkPaused()
-            
-            // 先搜索"聘用候选人"蓝按钮（优先领取已完成的）
-            val fullFound = checkColorInArea(DeviceConfig.RECRUIT_SLOT_AREA, DeviceConfig.COLOR_RECRUIT_FULL)
-            if (fullFound != null) {
-                log("✅ 发现已完成公招 → 点击领取")
-                clickAbs(fullFound.first, fullFound.second)
-                delay(2000)
-                click(DeviceConfig.RECRUIT_SKIP)
-                delay(1500)
-                handledSlots++
-                continue
-            }
-            
-            // 再搜索空槽位蓝+按钮
-            val emptyFound = checkColorInArea(DeviceConfig.RECRUIT_SLOT_AREA, DeviceConfig.COLOR_RECRUIT_EMPTY)
-            if (emptyFound != null) {
-                log("✅ 发现空槽位 → 点击开始招募")
-                clickAbs(emptyFound.first, emptyFound.second)
-                delay(1500)
-                click(DeviceConfig.RECRUIT_9H_BTN)
-                delay(500)
-                click(DeviceConfig.RECRUIT_CONFIRM)
-                delay(1500)
-                handledSlots++
-                continue
-            }
-            
-            log("✅ 无可处理的公招槽位")
-            break
+            log("--- 开始招募第 $i/4 位 ---")
+            recruitOneSlot(i)
         }
-        
-        log("✅ 公招处理完成，共处理 $handledSlots 个槽位")
-        
-        // 点左上角箭头回主界面
+
+        // 返回主界面 → 采购中心
         log("点箭头回主界面")
         click(DeviceConfig.NAV_BACK)
         delay(1500)
-        
-        // 点信用商店（采购中心）
-        log("点采购中心/信用商店")
+        log("点采购中心")
         click(DeviceConfig.MAIN_SHOP)
         delay(2000)
-        
-        // 如果进了采购中心，还需要点信用商店
-        // TODO: 需要确认采购中心内信用商店的位置
-        
+
         return DailyState.CREDIT_SHOP
     }
-    
+
+    /** 领取已完成的招募结果（最多 4 个） */
+    private fun collectRecruitCandidates() {
+        for (round in 1..4) {
+            if (!isRunning) return
+            checkPaused()
+
+            val candidates = ocrFindAll("聘用候选人", DeviceConfig.RECRUIT_LIST_OCR_AREA)
+            if (candidates.isEmpty()) {
+                log("没有可领取的招募结果（已领 ${round - 1} 个）")
+                return
+            }
+
+            val target = candidates.first()
+            log("✅ 点击「聘用候选人」(${target.first}, ${target.second})")
+            clickAbs(target.first, target.second)
+            delay(2500)
+
+            // 结算动画 → 右上角 SKIP
+            val skip = waitForOcrText("SKIP", DeviceConfig.RECRUIT_SKIP_AREA, timeoutMs = 5000, intervalMs = 300)
+            if (skip != null) {
+                clickAbs(skip.first, skip.second)
+            } else {
+                log("⚠️ 未识别到 SKIP → 固定坐标兜底")
+                click(DeviceConfig.RECRUIT_SKIP_BTN)
+            }
+            delay(3000)
+            click(DeviceConfig.RECRUIT_RESULT_CENTER)
+            delay(1500)
+        }
+    }
+
+    /** 开一个空位的招募：选标签 → 刷到特殊标签或次数用尽 → 设 9 小时 → 确认 */
+    private fun recruitOneSlot(index: Int): Boolean {
+        val starts = ocrFindAll("开始招募干员", DeviceConfig.RECRUIT_LIST_OCR_AREA)
+        if (starts.isEmpty()) {
+            log("⚠️ 第 $index 位：未找到「开始招募干员」，跳过")
+            return false
+        }
+        val target = starts.first()
+        log("✅ 第 $index 位：点击「开始招募干员」(${target.first}, ${target.second})")
+        clickAbs(target.first, target.second)
+        delay(1500)
+
+        // 标签循环：有特殊标签就选，否则刷新，最多刷 3 次
+        var refreshUsed = 0
+        while (isRunning) {
+            checkPaused()
+            val tag = findSpecialTag()
+            if (tag != null) {
+                clickAbs(tag.first, tag.second)
+                delay(400)
+                break
+            }
+            if (refreshUsed >= 3) {
+                log("刷新次数已达上限，直接 9 小时开募")
+                break
+            }
+            if (!clickRefreshIfAvailable()) break
+            refreshUsed++
+            delay(600)
+        }
+
+        // 招募时限：点「01」下方下箭头 → 直接跳到 09:00:00
+        click(DeviceConfig.RECRUIT_HOUR_DOWN)
+        delay(600)
+        // 右下角蓝色带勾确认
+        click(DeviceConfig.RECRUIT_CONFIRM_BTN)
+        delay(1500)
+
+        log("✅ 第 $index 位招募已开始")
+        return true
+    }
+
     /**
      * ⑧ 信用商店 — 收信用→购买物品→箭头回主界面→点终端
      * → 下一状态: BATTLE_1_7
@@ -1557,50 +1668,20 @@ class DailyRoutine(
     private fun runRecruitModule() {
         currentState = DailyState.RECRUIT
         onAction?.invoke(TestAction.StateChanged(currentState))
-        log("=== [测试] 公招（请在公招界面） ===")
-        
-        var handledSlots = 0
-        for (round in 1..MAX_RECRUIT_SLOTS) {
+        log("=== [测试] 公招（请在公招列表界面） ===")
+
+        collectRecruitCandidates()
+
+        for (i in 1..4) {
             if (!isRunning) break
             checkPaused()
-            
-            val fullFound = checkColorInArea(DeviceConfig.RECRUIT_SLOT_AREA, DeviceConfig.COLOR_RECRUIT_FULL)
-            if (fullFound != null) {
-                log("领取已完成公招 → 点击")
-                clickAbs(fullFound.first, fullFound.second)
-                delay(2000)
-                click(DeviceConfig.RECRUIT_SKIP)
-                delay(1500)
-                handledSlots++
-                continue
-            }
-            
-            val emptyFound = checkColorInArea(DeviceConfig.RECRUIT_SLOT_AREA, DeviceConfig.COLOR_RECRUIT_EMPTY)
-            if (emptyFound != null) {
-                log("开始招募 → 点击")
-                clickAbs(emptyFound.first, emptyFound.second)
-                delay(1500)
-                click(DeviceConfig.RECRUIT_9H_BTN)
-                delay(500)
-                click(DeviceConfig.RECRUIT_CONFIRM)
-                delay(1500)
-                handledSlots++
-                continue
-            }
-            break
+            recruitOneSlot(i)
         }
-        
-        log("✅ 公招处理完成，处理 $handledSlots 个槽位")
-        
-        click(DeviceConfig.NAV_BACK)
-        delay(1500)
-        click(DeviceConfig.MAIN_SHOP)
-        delay(2000)
-        
+
         log("✅ 公招模块完成")
         onAction?.invoke(TestAction.ModuleDone(TestModule.RECRUIT))
     }
-    
+
     private fun runCreditShopModule() {
         currentState = DailyState.CREDIT_SHOP
         onAction?.invoke(TestAction.StateChanged(currentState))

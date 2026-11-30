@@ -40,6 +40,7 @@ import com.autoclicker.arknights.service.stop
 import com.autoclicker.arknights.service.showMiniWindowIfHidden
 import com.autoclicker.arknights.service.toggleRecording
 import com.autoclicker.arknights.util.PermissionUtils
+import com.autoclicker.arknights.util.ScreenUtils
 import com.google.android.material.tabs.TabLayout
 
 /**
@@ -99,9 +100,7 @@ class MainActivity : AppCompatActivity() {
         
         // 启动时把设置里的分辨率同步成真实屏幕值，避免导出的方案头写错分辨率
         run {
-            val m = resources.displayMetrics
-            val realW = maxOf(m.widthPixels, m.heightPixels)   // 游戏横屏
-            val realH = minOf(m.widthPixels, m.heightPixels)
+            val (realW, realH) = ScreenUtils.realSize(this)
             val (savedW, savedH) = settingsManager.getResolution()
             if (savedW != realW || savedH != realH) {
                 settingsManager.saveResolution(realW, realH)
@@ -644,9 +643,7 @@ class MainActivity : AppCompatActivity() {
         }
         
         // 导出时必须用真实屏幕尺寸，否则外部按错误分辨率换算会把坐标算偏
-        val metrics = resources.displayMetrics
-        val screenWidth = maxOf(metrics.widthPixels, metrics.heightPixels)   // 游戏横屏
-        val screenHeight = minOf(metrics.widthPixels, metrics.heightPixels)
+        val (screenWidth, screenHeight) = ScreenUtils.realSize(this)
         
         // 构建导出数据
         val sb = StringBuilder()
