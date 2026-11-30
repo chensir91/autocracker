@@ -37,6 +37,8 @@ class DailyRoutine(
     companion object {
         private const val TAG = "DailyRoutine"
         private const val MAX_FRIEND_VISITS = 12
+        private const val FRIEND_VISIT_TARGET = 11   // 每次固定访问 11 位
+        private const val VISIT_LOAD_WAIT_MS = 5000L  // 点击后固定等 5s 让页面加载
         private const val MAX_RECRUIT_SLOTS = 4
         private const val MAX_CREDIT_BUYS = 6
         private const val MAX_POPUP_CLOSES = 10
@@ -806,6 +808,9 @@ class DailyRoutine(
 
         val visits = doFriendVisits()
 
+        // 离开前确认页面已加载完成（「访问下位」再出现一次）
+        if (isRunning) waitVisitPageReady()
+
         // 点左上角小房子 → 打开导航栏
         log("点小房子打开导航栏")
         val homeTab = checkOcrText("首页", DeviceConfig.NAV_HOME_TAB_AREA)
@@ -830,34 +835,61 @@ class DailyRoutine(
      */
     private fun doFriendVisits(): Int {
         var visits = 0
-        for (i in 1..MAX_FRIEND_VISITS) {
-            if (!isRunning) break
-            checkPaused()
 
-            // 每次访问后对方基建要加载几秒，给足等待时间
+        // 第 1 位：进入对方基建后页面已加载，直接识别点击
+        val first = waitForOcrText(
+            "访问下位", DeviceConfig.VISIT_NEXT_OCR_AREA,
+            timeoutMs = 10000, intervalMs = 1000
+        )
+        if (first == null) {
+            val byColor = checkColorInArea(DeviceConfig.VISIT_NEXT_AREA, DeviceConfig.COLOR_VISIT_NEXT)
+            if (byColor == null) {
+                log("⚠️ 未找到「访问下位」，跳过好友访问")
+                return 0
+            }
+            clickAbs(byColor.first, byColor.second)
+        } else {
+            clickAbs(first.first, first.second)
+        }
+        visits++
+        log("✅ 已访问第 $visits 位")
+
+        // 之后每次：点完固定等 5s，再每 1s 识别一次，识别到就点
+        while (isRunning && visits < FRIEND_VISIT_TARGET) {
+            checkPaused()
+            delay(VISIT_LOAD_WAIT_MS)
+
             val pos = waitForOcrText(
                 "访问下位", DeviceConfig.VISIT_NEXT_OCR_AREA,
-                timeoutMs = 20000, intervalMs = 1000
+                timeoutMs = 8000, intervalMs = 1000
             )
-
-            if (pos != null) {
-                log("✅ 找到「访问下位」→ 点击 (${pos.first}, ${pos.second})")
-                clickAbs(pos.first, pos.second)
-            } else {
-                // OCR 没找到时用颜色兜底（橙色按钮）
-                val byColor = checkColorInArea(DeviceConfig.VISIT_NEXT_AREA, DeviceConfig.COLOR_VISIT_NEXT)
-                if (byColor != null) {
-                    log("⚠️ OCR未命中 → 颜色兜底点击")
-                    clickAbs(byColor.first, byColor.second)
-                } else {
-                    log("✅ 「访问下位」已消失，访问结束（共 $visits 位）")
-                    break
-                }
+            if (pos == null) {
+                log("✅ 「访问下位」未再出现，访问结束（共 $visits 位）")
+                break
             }
+            clickAbs(pos.first, pos.second)
             visits++
-            delay(1200)
+            log("✅ 已访问第 $visits 位")
         }
         return visits
+    }
+
+    /**
+     * 离开好友基建前，等页面真正加载完（「访问下位」能再次识别到）
+     * 避免加载中就去点小房子导致点空
+     */
+    private fun waitVisitPageReady(): Boolean {
+        log("⏳ 等待页面加载完成…")
+        val ready = waitForOcrText(
+            "访问下位", DeviceConfig.VISIT_NEXT_OCR_AREA,
+            timeoutMs = 15000, intervalMs = 1000
+        )
+        if (ready != null) {
+            log("✅ 页面已加载完成")
+            return true
+        }
+        log("⚠️ 等待加载超时，仍尝试离开")
+        return false
     }
 
     /** 从导航栏进入公开招募 */
