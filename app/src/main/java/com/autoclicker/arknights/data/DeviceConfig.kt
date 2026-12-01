@@ -129,8 +129,13 @@ object DeviceConfig {
     
     // ============ 基建 ============
     
-    /** 蓝底铃铛搜索区域 (右上角 NOTIFICATION) ✅截图验证 */
-    val BASE_BELL_AREA = PctRect(82f, 1f, 96f, 8f)
+    /** 蓝底铃铛搜索区域 — v3.33 实测：右侧 NOTIFICATION 面板（不是顶部货币栏！）
+     *  旧区域 (82,1)-(96,8) 会命中龙门币图标，已废弃 */
+    val BASE_BELL_AREA = PctRect(90f, 13f, 100f, 27f)
+    
+    /** 基建底部快捷栏最左侧「可收获」位置 — 点掉后下一个按钮会顶上这个位置
+     *  所以不需要逐项找坐标，同一个点连点 5 次即可 */
+    val BASE_BAR_FIRST_ITEM = PctCoord(12.5f, 95.5f)
     
     /** 底部功能栏"可收获"按钮 (第二项) ⚠️需OCR确认 */
     val BASE_HARVEST = PctCoord(20f, 95f)

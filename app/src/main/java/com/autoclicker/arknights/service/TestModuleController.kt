@@ -286,6 +286,11 @@ private fun FloatingWindowService.setupDailyRoutine(label: String): DailyRoutine
         Toast.makeText(this, "[v$versionName] $msg", Toast.LENGTH_LONG).show()
     }
 
+    // 把日志直接显示在状态栏第一行，随时能看到"这一步在干嘛"
+    routine.onLog = { msg ->
+        handler.post { updateTestStatusBar(null, null, msg) }
+    }
+
     routine.onAction = { action ->
         handler.post {
             when (action) {
@@ -304,11 +309,11 @@ private fun FloatingWindowService.setupDailyRoutine(label: String): DailyRoutine
                 }
                 is DailyRoutine.TestAction.ModuleDone -> {
                     Toast.makeText(this, "模块完成: ${action.module}", Toast.LENGTH_SHORT).show()
-                    finishDailyRun()
+                    finishDailyRun("✅ 模块完成：${action.module}")
                 }
                 is DailyRoutine.TestAction.Error -> {
                     Toast.makeText(this, "错误: ${action.msg}", Toast.LENGTH_LONG).show()
-                    finishDailyRun()
+                    finishDailyRun("❌ ${action.msg}")
                 }
             }
         }
@@ -317,7 +322,7 @@ private fun FloatingWindowService.setupDailyRoutine(label: String): DailyRoutine
     routine.onDone = {
         handler.post {
             Toast.makeText(this, "✅ 完整日常已完成", Toast.LENGTH_LONG).show()
-            finishDailyRun()
+            finishDailyRun("✅ 完整日常已完成")
         }
     }
 
@@ -325,12 +330,18 @@ private fun FloatingWindowService.setupDailyRoutine(label: String): DailyRoutine
 }
 
 
-/** 收尾：隐藏浮层、复位状态 */
-private fun FloatingWindowService.finishDailyRun() {
-    hideTestStatusBar()
-    hideTestClickMarker()
+/**
+ * 收尾：先把结果显示在状态栏上停 2.5 秒，再隐藏
+ * （之前是立刻隐藏，出错时用户根本看不清发生了什么）
+ */
+private fun FloatingWindowService.finishDailyRun(finalText: String = "已结束") {
+    updateTestStatusBar(null, null, finalText)
     isTestRunning = false
     dailyRoutine = null
+    handler.postDelayed({
+        hideTestStatusBar()
+        hideTestClickMarker()
+    }, 2500)
 }
 
 
@@ -369,52 +380,48 @@ internal fun FloatingWindowService.showTestStatusBar(moduleName: String) {
     val displayMetrics = resources.displayMetrics
     val screenWidth = displayMetrics.widthPixels
     
-    // 创建状态栏布局
+    // 两行布局：上面是"正在做什么"，下面是阶段 + 停止按钮
     val statusBar = android.widget.LinearLayout(this).apply {
-        orientation = android.widget.LinearLayout.HORIZONTAL
-        gravity = android.view.Gravity.CENTER_VERTICAL
-        setBackgroundColor(android.graphics.Color.argb(200, 30, 30, 30))
-        setPadding(16, 12, 16, 12)
+        orientation = android.widget.LinearLayout.VERTICAL
+        setBackgroundColor(android.graphics.Color.argb(210, 25, 25, 25))
+        setPadding(16, 10, 16, 10)
     }
     
-    // 左侧行为文字
+    // ---- 第一行：当前动作 ----
     val actionText = android.widget.TextView(this).apply {
         id = android.R.id.text1
-        text = "准备中..."
+        text = "准备中…"
         setTextColor(android.graphics.Color.WHITE)
-        textSize = 14f
-        layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        textSize = 15f
+        maxLines = 2
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+    statusBar.addView(actionText, android.widget.LinearLayout.LayoutParams(
+        android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+    ))
+    
+    // ---- 第二行：阶段名 + 停止 ----
+    val bottomRow = android.widget.LinearLayout(this).apply {
+        orientation = android.widget.LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        setPadding(0, 6, 0, 0)
     }
     
-    // 中间状态文字
     val stateText = android.widget.TextView(this).apply {
         id = android.R.id.text2
         text = moduleName
-        setTextColor(android.graphics.Color.argb(200, 200, 200, 200))
-        textSize = 12f
-        gravity = android.view.Gravity.CENTER
+        setTextColor(android.graphics.Color.argb(220, 120, 220, 120))
+        textSize = 13f
         layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-    }
-    
-    // 右侧"正在测试"+停止按钮
-    val rightContainer = android.widget.LinearLayout(this).apply {
-        orientation = android.widget.LinearLayout.HORIZONTAL
-        gravity = android.view.Gravity.CENTER_VERTICAL
-        layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-    }
-    
-    val testingText = android.widget.TextView(this).apply {
-        text = "正在测试"
-        setTextColor(android.graphics.Color.argb(200, 200, 200, 200))
-        textSize = 12f
     }
     
     val stopBtn = android.widget.TextView(this).apply {
         text = "■ 停止"
-        setTextColor(android.graphics.Color.RED)
+        setTextColor(android.graphics.Color.WHITE)
         textSize = 14f
-        setPadding(16, 4, 8, 4)
-        setBackgroundColor(android.graphics.Color.argb(100, 255, 100, 100))
+        setPadding(20, 6, 20, 6)
+        setBackgroundColor(android.graphics.Color.argb(230, 200, 50, 50))
     }
     stopBtn.setOnClickListener {
         dailyRoutine?.stop()
@@ -422,14 +429,12 @@ internal fun FloatingWindowService.showTestStatusBar(moduleName: String) {
         hideTestClickMarker()
         isTestRunning = false
         dailyRoutine = null
+        Toast.makeText(this, "已停止", Toast.LENGTH_SHORT).show()
     }
     
-    rightContainer.addView(testingText)
-    rightContainer.addView(stopBtn)
-    
-    statusBar.addView(actionText)
-    statusBar.addView(stateText)
-    statusBar.addView(rightContainer)
+    bottomRow.addView(stateText)
+    bottomRow.addView(stopBtn)
+    statusBar.addView(bottomRow)
     
     testStatusBarParams = WindowManager.LayoutParams(
         screenWidth,

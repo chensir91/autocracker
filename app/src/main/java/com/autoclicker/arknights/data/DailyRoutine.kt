@@ -97,6 +97,9 @@ class DailyRoutine(
     @Volatile var currentState: DailyState = DailyState.WAIT_START
         private set
     
+    /** 用户点了停止 — 所有阻塞点立刻抛出中断退出 */
+    @Volatile private var cancelled = false
+    
     /** 刷1-7次数（可外部设置） */
     @Volatile var battleCount: Int = DEFAULT_BATTLE_COUNT
     
@@ -221,16 +224,20 @@ class DailyRoutine(
     }
     
     private fun delay(ms: Long) {
+        if (cancelled) throw InterruptedException("用户已停止")
         if (ms >= 1000) {
             onAction?.invoke(TestAction.Wait(ms / 1000f))
         }
-        try { Thread.sleep(ms) } catch (_: InterruptedException) {}
+        // 不再吞掉中断异常：停止时直接抛到外层收尾，避免"点了停止还在跑"
+        Thread.sleep(ms)
     }
     
     private fun checkPaused() {
         while (isPaused && isRunning) {
+            if (cancelled) throw InterruptedException("用户已停止")
             Thread.sleep(200)
         }
+        if (cancelled) throw InterruptedException("用户已停止")
     }
     
     private fun checkColor(bmp: Bitmap, coord: DeviceConfig.PctCoord, rule: DeviceConfig.ColorRule): Boolean {
@@ -453,6 +460,16 @@ class DailyRoutine(
         return null
     }
     
+    /**
+     * 把当前画面 OCR 到的文字打出来，方便排查"为什么没找到目标文字"
+     */
+    private fun logOcrSnapshot(reason: String) {
+        val bmp = screenshot() ?: run { log("[OCR] $reason，截图失败"); return }
+        val texts = OcrHelper.recognizeText(bmp).map { it.text }.distinct().take(20)
+        bmp.recycle()
+        log("[OCR] $reason，识别到: ${texts.joinToString(" | ")}")
+    }
+
     /** 在区域内找出所有包含目标文字的位置（屏幕坐标，按从上到下、从左到右排序） */
     private fun ocrFindAll(targetText: String, area: DeviceConfig.PctRect): List<Pair<Int, Int>> {
         val bmp = screenshot() ?: return emptyList()
@@ -792,22 +809,14 @@ class DailyRoutine(
             log("⚠️ 铃铛点击3次仍未展开底部栏，继续尝试后续步骤")
         }
         
-        // Step 2: 依次点击底部快捷栏5个蓝底按钮
-        // v3.26: 改用颜色等分点击，避免OCR误识别到其他区域
-        val barArea = DeviceConfig.BASE_BOTTOM_BAR_AREA
-        val barWidthPct = barArea.rightPct - barArea.leftPct
-        val itemWidthPct = barWidthPct / 5f
-        val centerYPct = (barArea.topPct + barArea.bottomPct) / 2f
-        val itemNames = listOf("可收获", "订单交付", "干员信赖", "队列轮换", "干员疲劳/修整")
-        
-        for (i in itemNames.indices) {
+        // Step 2: 连点「可收获」位置 5 次
+        // v3.33: 点掉一个后下一个按钮会顶上这个位置，所以坐标不变、点 5 次即可
+        for (i in 1..5) {
             if (!isRunning) return DailyState.DONE
             checkPaused()
-            
-            val itemCenterXPct = barArea.leftPct + itemWidthPct * (i + 0.5f)
-            log("✅ 点击底部栏[$i] ${itemNames[i]} (${"%.1f".format(itemCenterXPct)}%, ${"%.1f".format(centerYPct)}%)")
-            click(DeviceConfig.PctCoord(itemCenterXPct, centerYPct))
-            delay(1200)
+            log("✅ 底部栏第 $i/5 次点击 (${DeviceConfig.BASE_BAR_FIRST_ITEM.xPct}%, ${DeviceConfig.BASE_BAR_FIRST_ITEM.yPct}%)")
+            click(DeviceConfig.BASE_BAR_FIRST_ITEM)
+            delay(1500)
         }
         delay(1000)
         val meetingFound = checkOcrText("会客室", DeviceConfig.BASE_MEETING_ROOM_OCR_AREA)
@@ -928,17 +937,30 @@ class DailyRoutine(
             checkPaused()
             delay(VISIT_LOAD_WAIT_MS)
 
-            val pos = waitForOcrText(
+            var pos = waitForOcrText(
                 "访问下位", DeviceConfig.VISIT_NEXT_OCR_AREA,
-                timeoutMs = 8000, intervalMs = 1000
+                timeoutMs = 6000, intervalMs = 1000
             )
+            if (pos == null) {
+                // OCR 没命中 → 用橙色按钮兜底
+                val byColor = checkColorInArea(DeviceConfig.VISIT_NEXT_AREA, DeviceConfig.COLOR_VISIT_NEXT)
+                if (byColor != null) {
+                    log("⚠️ OCR未命中「访问下位」→ 颜色兜底")
+                    pos = byColor
+                }
+            }
+            if (pos == null) {
+                // 页面可能还在加载，再给一次机会
+                delay(3000)
+                pos = checkColorInArea(DeviceConfig.VISIT_NEXT_AREA, DeviceConfig.COLOR_VISIT_NEXT)
+            }
             if (pos == null) {
                 log("✅ 「访问下位」未再出现，访问结束（共 $visits 位）")
                 break
             }
             clickAbs(pos.first, pos.second)
             visits++
-            log("✅ 已访问第 $visits 位")
+            log("✅ 已访问第 $visits/$FRIEND_VISIT_TARGET 位")
         }
         return visits
     }
@@ -1015,6 +1037,7 @@ class DailyRoutine(
 
             val candidates = ocrFindAll("聘用候选人", DeviceConfig.RECRUIT_LIST_OCR_AREA)
             if (candidates.isEmpty()) {
+                logOcrSnapshot("未找到「聘用候选人」")
                 log("没有可领取的招募结果（已领 ${round - 1} 个）")
                 return
             }
@@ -1042,6 +1065,7 @@ class DailyRoutine(
     private fun recruitOneSlot(index: Int): Boolean {
         val starts = ocrFindAll("开始招募干员", DeviceConfig.RECRUIT_LIST_OCR_AREA)
         if (starts.isEmpty()) {
+            logOcrSnapshot("未找到「开始招募干员」")
             log("⚠️ 第 $index 位：未找到「开始招募干员」，跳过")
             return false
         }
@@ -1320,6 +1344,7 @@ class DailyRoutine(
             return
         }
         
+        cancelled = false
         isRunning = true
         isPaused = false
         currentState = DailyState.WAIT_START
@@ -1397,6 +1422,7 @@ class DailyRoutine(
             return
         }
         
+        cancelled = false
         isRunning = true
         isPaused = false
         
@@ -1825,6 +1851,7 @@ class DailyRoutine(
     }
     
     fun stop() {
+        cancelled = true
         isRunning = false
         isPaused = false
         runnerThread?.interrupt()
