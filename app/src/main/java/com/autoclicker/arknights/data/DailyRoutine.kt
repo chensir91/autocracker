@@ -542,7 +542,14 @@ class DailyRoutine(
 
         var found: Pair<Int, Int>? = null
         for (tag in DeviceConfig.RECRUIT_SPECIAL_TAGS) {
-            val hit = blocks.firstOrNull { ocrMatch(it.text, tag) }
+            // 标签多为 2-4 字，短标签也允许 1 个字误差（削弱/位移/召唤 等被认错时仍能命中）
+            val hit = blocks.firstOrNull { b ->
+                ocrMatch(b.text, tag) || run {
+                    val t = normOcr(b.text)
+                    val g = normOcr(tag)
+                    g.length == 2 && t.length == 2 && editDistance(t, g) <= 1
+                }
+            }
             if (hit != null) {
                 val cx = hit.boundingBox.left + hit.boundingBox.width() / 2
                 val cy = hit.boundingBox.top + hit.boundingBox.height() / 2
