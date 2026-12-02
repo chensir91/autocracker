@@ -589,6 +589,20 @@ class DailyRoutine(
     private fun log(msg: String) {
         Log.d(TAG, msg)
         onLog?.invoke(msg)
+        writeLogFile(msg)
+    }
+
+    /** 把日志追加到手机文件，出问题可以直接发给我 */
+    private fun writeLogFile(msg: String) {
+        try {
+            val dir = java.io.File("/sdcard/Download/DSH-Go")
+            if (!dir.exists()) dir.mkdirs()
+            val f = java.io.File(dir, "autocracker-log.txt")
+            val ts = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+            f.appendText("[$ts] $msg\n")
+        } catch (_: Exception) {
+            // 没存储权限就算了，不能影响主流程
+        }
     }
     
     // ============ 状态处理 ============
@@ -1036,13 +1050,15 @@ class DailyRoutine(
             checkPaused()
 
             val candidates = ocrFindAll("聘用候选人", DeviceConfig.RECRUIT_LIST_OCR_AREA)
-            if (candidates.isEmpty()) {
-                logOcrSnapshot("未找到「聘用候选人」")
-                log("没有可领取的招募结果（已领 ${round - 1} 个）")
-                return
+            val target: Pair<Int, Int>
+            if (candidates.isNotEmpty()) {
+                target = candidates.first()
+            } else {
+                // OCR 没认出来 → 按固定槽位逐个处理（列表永远 4 个位）
+                logOcrSnapshot("未找到「聘用候选人」，改用第 $round 个固定槽位")
+                val coord = DeviceConfig.RECRUIT_HIRE_BUTTONS[round - 1]
+                target = Pct2Abs(coord)
             }
-
-            val target = candidates.first()
             log("✅ 点击「聘用候选人」(${target.first}, ${target.second})")
             clickAbs(target.first, target.second)
             delay(2500)
@@ -1064,12 +1080,14 @@ class DailyRoutine(
     /** 开一个空位的招募：选标签 → 刷到特殊标签或次数用尽 → 设 9 小时 → 确认 */
     private fun recruitOneSlot(index: Int): Boolean {
         val starts = ocrFindAll("开始招募干员", DeviceConfig.RECRUIT_LIST_OCR_AREA)
-        if (starts.isEmpty()) {
-            logOcrSnapshot("未找到「开始招募干员」")
-            log("⚠️ 第 $index 位：未找到「开始招募干员」，跳过")
-            return false
+        val target: Pair<Int, Int>
+        if (starts.isNotEmpty()) {
+            target = starts.first()
+        } else {
+            // OCR 没认出来 → 用与本次序号对应的固定槽位
+            logOcrSnapshot("未找到「开始招募干员」，改用第 $index 个固定槽位")
+            target = Pct2Abs(DeviceConfig.RECRUIT_SLOT_BUTTONS[(index - 1).coerceIn(0, 3)])
         }
-        val target = starts.first()
         log("✅ 第 $index 位：点击「开始招募干员」(${target.first}, ${target.second})")
         clickAbs(target.first, target.second)
         delay(1500)
@@ -1627,19 +1645,13 @@ class DailyRoutine(
         // Step 2: 依次点击底部快捷栏5个蓝底按钮
         // v3.26: 改用颜色等分点击，避免OCR误识别到其他区域
         val barArea = DeviceConfig.BASE_BOTTOM_BAR_AREA
-        val barWidthPct = barArea.rightPct - barArea.leftPct
-        val itemWidthPct = barWidthPct / 5f
-        val centerYPct = (barArea.topPct + barArea.bottomPct) / 2f
-        val itemNames = listOf("可收获", "订单交付", "干员信赖", "队列轮换", "干员疲劳/修整")
-        
-        for (i in itemNames.indices) {
+        // v3.33: 同一点连点 5 次（点掉一个，下一个按钮会顶上来）
+        for (i in 1..5) {
             if (!isRunning) break
             checkPaused()
-            
-            val itemCenterXPct = barArea.leftPct + itemWidthPct * (i + 0.5f)
-            log("✅ 点击底部栏[$i] ${itemNames[i]} (${"%.1f".format(itemCenterXPct)}%, ${"%.1f".format(centerYPct)}%)")
-            click(DeviceConfig.PctCoord(itemCenterXPct, centerYPct))
-            delay(1200)
+            log("✅ 底部栏第 $i/5 次点击 (${DeviceConfig.BASE_BAR_FIRST_ITEM.xPct}%, ${DeviceConfig.BASE_BAR_FIRST_ITEM.yPct}%)")
+            click(DeviceConfig.BASE_BAR_FIRST_ITEM)
+            delay(1500)
         }
         
         // Step 3: 识别并点击会客室
