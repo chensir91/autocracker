@@ -414,9 +414,16 @@ class DailyRoutine(
         searchArea: DeviceConfig.PctRect? = null
     ): Pair<Int, Int>? {
         val bmp = screenshot() ?: return null
-        val bmpSearchArea = if (searchArea != null) screenToBmpRect(searchArea, bmp) else null
-        val found = OcrHelper.findTextCenter(bmp, targetText, bmpSearchArea)
-        val screenCoord = if (found != null) bmpToScreen(found.first, found.second, bmp) else null
+        val absArea = searchArea?.let { screenToBmpRect(it, bmp) }
+        val blocks = OcrHelper.recognizeText(bmp).filter {
+            absArea == null || android.graphics.Rect.intersects(it.boundingBox, absArea)
+        }
+        val hit = blocks.firstOrNull { ocrMatch(it.text, targetText) }
+        val screenCoord = hit?.let {
+            val cx = it.boundingBox.left + it.boundingBox.width() / 2
+            val cy = it.boundingBox.top + it.boundingBox.height() / 2
+            bmpToScreen(cx, cy, bmp)
+        }
         bmp.recycle()
         return screenCoord
     }
@@ -429,45 +436,21 @@ class DailyRoutine(
         intervalMs: Long = 500
     ): Pair<Int, Int>? {
         val startTime = System.currentTimeMillis()
-        var ocrAttempts = 0
-        var ocrFails = 0
+        var fails = 0
         while (System.currentTimeMillis() - startTime < timeoutMs && isRunning) {
             checkPaused()
-            ocrAttempts++
-            val bmp = screenshot()
-            if (bmp == null) {
-                ocrFails++
-                if (ocrFails <= 3) log("⚠️ OCR截图失败 (#$ocrFails)")
-                delay(intervalMs)
-                continue
-            }
-            
-            val bmpSearchArea = if (searchArea != null) screenToBmpRect(searchArea, bmp) else null
-            val found = OcrHelper.findTextCenter(bmp, targetText, bmpSearchArea)
-            
-            // 坐标变换必须在recycle之前！bmpToScreen需要bmp.width
-            val screenCoord = if (found != null) bmpToScreen(found.first, found.second, bmp) else null
-            bmp.recycle()
-            
-            if (screenCoord != null) {
-                log("✅ OCR识别到'$targetText' → 屏幕坐标(${screenCoord.first}, ${screenCoord.second})")
+            val found = checkOcrText(targetText, searchArea)
+            if (found != null) {
+                log("✅ OCR识别到'$targetText' → 屏幕坐标(${found.first}, ${found.second})")
                 onAction?.invoke(TestAction.Recognize("OCR:$targetText"))
-                return screenCoord
+                return found
             }
+            fails++
+            if (fails % 5 == 1) log("⏳ 等待 OCR '$targetText' ($fails)")
             delay(intervalMs)
         }
         log("❌ OCR识别'$targetText'超时 ${timeoutMs}ms")
         return null
-    }
-    
-    /**
-     * 把当前画面 OCR 到的文字打出来，方便排查"为什么没找到目标文字"
-     */
-    private fun logOcrSnapshot(reason: String) {
-        val bmp = screenshot() ?: run { log("[OCR] $reason，截图失败"); return }
-        val texts = OcrHelper.recognizeText(bmp).map { it.text }.distinct().take(20)
-        bmp.recycle()
-        log("[OCR] $reason，识别到: ${texts.joinToString(" | ")}")
     }
 
     /** 在区域内找出所有包含目标文字的位置（屏幕坐标，按从上到下、从左到右排序） */
@@ -475,7 +458,7 @@ class DailyRoutine(
         val bmp = screenshot() ?: return emptyList()
         val absArea = screenToBmpRect(area, bmp)
         val hits = OcrHelper.recognizeText(bmp).filter {
-            it.text.replace(" ", "").contains(targetText) &&
+            ocrMatch(it.text, targetText) &&
                 android.graphics.Rect.intersects(it.boundingBox, absArea)
         }.map {
             val cx = it.boundingBox.left + it.boundingBox.width() / 2
@@ -493,13 +476,17 @@ class DailyRoutine(
     private fun findSpecialTag(): Pair<Int, Int>? {
         val bmp = screenshot() ?: return null
         val absArea = screenToBmpRect(DeviceConfig.RECRUIT_TAG_OCR_AREA, bmp)
-        val blocks = OcrHelper.recognizeText(bmp).filter {
+        val rawBlocks = OcrHelper.recognizeText(bmp).filter {
             android.graphics.Rect.intersects(it.boundingBox, absArea)
+        }
+        // 行级和元素级会重复，按文字去重（保留面积最大的那个）
+        val blocks = rawBlocks.groupBy { it.text }.map { (_, v) ->
+            v.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }!!
         }
 
         var found: Pair<Int, Int>? = null
         for (tag in DeviceConfig.RECRUIT_SPECIAL_TAGS) {
-            val hit = blocks.firstOrNull { it.text.replace(" ", "").contains(tag) }
+            val hit = blocks.firstOrNull { ocrMatch(it.text, tag) }
             if (hit != null) {
                 val cx = hit.boundingBox.left + hit.boundingBox.width() / 2
                 val cy = hit.boundingBox.top + hit.boundingBox.height() / 2
@@ -510,6 +497,8 @@ class DailyRoutine(
         }
         if (found == null) {
             log("本轮标签: ${blocks.joinToString(" / ") { it.text }}")
+        } else {
+            log("本轮全部标签: ${blocks.joinToString(" / ") { it.text }}")
         }
         bmp.recycle()
         return found
@@ -525,8 +514,8 @@ class DailyRoutine(
         val blocks = OcrHelper.recognizeText(bmp).filter {
             android.graphics.Rect.intersects(it.boundingBox, absArea)
         }
-        val exhausted = blocks.any { it.text.contains("人脉") || it.text.contains("联络中") }
-        val canRefresh = blocks.any { it.text.contains("刷新标签") }
+        val exhausted = blocks.any { ocrMatch(it.text, "人脉") || ocrMatch(it.text, "联络中") }
+        val canRefresh = blocks.any { ocrMatch(it.text, "刷新标签") }
         bmp.recycle()
 
         return if (canRefresh && !exhausted) {
