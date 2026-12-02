@@ -408,6 +408,62 @@ class DailyRoutine(
     
     // ============ OCR文字识别方法 ============
     
+    /**
+     * OCR 常见错字归一（ML Kit 会把「候」认成「侯」、「干」认成「千」、「治」认成「冶」…）
+     */
+    private fun normOcr(s: String): String = s
+        .replace(" ", "")
+        .replace("侯", "候")
+        .replace("千", "干")
+        .replace("冶", "治")
+        .replace("伅", "位")
+        .replace("己", "已")
+    
+    /** 编辑距离（只用于较短的字符串） */
+    private fun editDistance(a: String, b: String): Int {
+        if (a == b) return 0
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        var prev = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val cur = IntArray(b.length + 1)
+            cur[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                cur[j] = minOf(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+            }
+            prev = cur
+        }
+        return prev[b.length]
+    }
+    
+    /**
+     * 判断 OCR 文本是否包含目标文字
+     * 先做错字归一，目标长度≥3 时再允许 1 个字误差
+     */
+    private fun ocrMatch(text: String, target: String): Boolean {
+        val t = normOcr(text)
+        val g = normOcr(target)
+        if (t.contains(g)) return true
+        if (g.length < 3 || t.length < g.length) return false
+        for (i in 0..(t.length - g.length)) {
+            if (editDistance(t.substring(i, i + g.length), g) <= 1) return true
+        }
+        return false
+    }
+    
+    /** 把当前画面 OCR 到的文字打出来，方便排查"为什么没找到目标文字" */
+    private fun logOcrSnapshot(reason: String) {
+        val bmp = screenshot()
+        if (bmp == null) {
+            log("[OCR] $reason，截图失败")
+            return
+        }
+        val texts = OcrHelper.recognizeText(bmp).map { it.text }.distinct().take(20)
+        bmp.recycle()
+        log("[OCR] $reason，识别到: ${texts.joinToString(" | ")}")
+    }
+    
     /** 单次截图OCR识别指定文字，返回文字正中心屏幕坐标 */
     private fun checkOcrText(
         targetText: String,
