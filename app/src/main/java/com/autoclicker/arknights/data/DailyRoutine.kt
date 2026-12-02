@@ -1023,14 +1023,8 @@ class DailyRoutine(
         onAction?.invoke(TestAction.StateChanged(DailyState.RECRUIT))
         delay(800)
 
-        collectRecruitCandidates()
-
-        for (i in 1..4) {
-            if (!isRunning) return DailyState.DONE
-            checkPaused()
-            log("--- 开始招募第 $i/4 位 ---")
-            recruitOneSlot(i)
-        }
+        doRecruit()
+        if (!isRunning) return DailyState.DONE
 
         // 返回主界面 → 采购中心
         log("点箭头回主界面")
@@ -1041,6 +1035,18 @@ class DailyRoutine(
         delay(2000)
 
         return DailyState.CREDIT_SHOP
+    }
+
+    /** 公招核心流程：领取已完成 + 4 个空位各招一次（状态机与测试模块共用） */
+    private fun doRecruit() {
+        collectRecruitCandidates()
+
+        for (i in 1..4) {
+            if (!isRunning) return
+            checkPaused()
+            log("--- 开始招募第 $i/4 位 ---")
+            recruitOneSlot(i)
+        }
     }
 
     /** 领取已完成的招募结果（最多 4 个） */
@@ -1493,372 +1499,64 @@ class DailyRoutine(
     }
     
     // ============ 测试模块实现 ============
+    //
+    // 注意：这里不再复制一份点击逻辑，全部复用上面的状态机处理函数。
+    // 之前两套代码各写一遍，改了一边忘了另一边（例如基建五连点），
+    // 所以现在单模块测试 = 直接跑状态机的同一段逻辑。
     
     private fun runEnterGameModule() {
-        currentState = DailyState.WAIT_START
-        onAction?.invoke(TestAction.StateChanged(currentState))
-        
-        log("=== [测试] 等待START界面 ===")
-        val startCoord = waitForColorInArea(DeviceConfig.START_SEARCH_AREA, DeviceConfig.COLOR_START_YELLOW, timeoutMs = 60000)
-        if (startCoord == null) {
-            onError?.invoke("等待START超时")
-            onAction?.invoke(TestAction.ModuleDone(TestModule.ENTER_GAME))
-            return
-        }
-        delay(300)
-        clickAbs(startCoord.first, startCoord.second)
-        delay(2000)
-        
-        currentState = DailyState.WAIT_WAKE
-        onAction?.invoke(TestAction.StateChanged(currentState))
-        log("=== [测试] 等待开始唤醒 ===")
-        
-        val wakeCoord = waitForOcrText(
-            "开始唤醒", DeviceConfig.WAKE_SEARCH_AREA,
-            timeoutMs = 25000, intervalMs = 500
-        )
-        if (wakeCoord != null) {
-            delay(300)
-            clickAbs(wakeCoord.first, wakeCoord.second)
-        } else {
-            click(DeviceConfig.WAKE_CLICK)
-        }
-        delay(2000)
-        
-        log("✅ 进游戏模块完成")
+        log("=== [测试] 进游戏 ===")
+        handleWaitStart()
+        if (isRunning) handleWaitWake()
         onAction?.invoke(TestAction.ModuleDone(TestModule.ENTER_GAME))
     }
     
     private fun runClearPopupsModule() {
-        currentState = DailyState.CLEAR_POPUPS
-        onAction?.invoke(TestAction.StateChanged(currentState))
-        log("=== [测试] 清理活动弹窗 ===")
-        
-        delay(1000)
-        
-        // Step 1: OCR等待"今日配给"弹窗出现 → 点击确认按钮领取
-        // 没识别到就一直等，不跳下一步（进游戏后必有此弹窗）
-        val dailyRation = waitForOcrText("今日配给", timeoutMs = 60000, intervalMs = 800)
-        if (dailyRation != null) {
-            log("✅ OCR识别到'今日配给' → 点击确认按钮领取")
-            val confirmFound = searchConfirmButton()
-            if (confirmFound != null) {
-                clickAbs(confirmFound.first, confirmFound.second)
-            } else {
-                click(DeviceConfig.POPUP_CONFIRM_FALLBACK)
-            }
-            delay(1500)
-        } else {
-            log("⚠️ 等待'今日配给'超时，尝试继续")
-        }
-        
-        // Step 2: 在3个固定X位置用密度搜索并点击，重复3轮
-        for (round in 1..3) {
-            if (!isRunning) break
-            checkPaused()
-            val xPositions = searchAllPopupX()
-            if (xPositions.isEmpty()) {
-                log("✅ 第${round}轮无X按钮，弹窗已清完")
-                break
-            }
-            for ((idx, xFound) in xPositions.withIndex()) {
-                log("✅ 第${round}轮找到X(${idx+1}) → 点击")
-                clickAbs(xFound.first, xFound.second)
-                delay(1000)
-            }
-        }
-        
-        // Step 3: 验证3个X位置确保无残留X
-        var verifyRound = 0
-        while (isRunning) {
-            checkPaused()
-            verifyRound++
-            val remainingX = searchAllPopupX()
-            if (remainingX.isEmpty()) {
-                log("✅ 验证完成，无残留X按钮")
-                break
-            }
-            if (verifyRound > 10) {
-                log("⚠️ 验证X超过10轮，强制继续")
-                break
-            }
-            for ((idx, xFound) in remainingX.withIndex()) {
-                log("✅ 验证轮${verifyRound}发现残留X(${idx+1}) → 点击")
-                clickAbs(xFound.first, xFound.second)
-                delay(1000)
-            }
-        }
-        
-        // Step 4: OCR识别"基建" → 点击文字正中心
-        delay(500)
-        val baseFound = checkOcrText("基建", DeviceConfig.MAIN_BASE_SEARCH_AREA)
-        if (baseFound != null) {
-            log("✅ OCR找到'基建' → 点击文字正中心")
-            clickAbs(baseFound.first, baseFound.second)
-        } else {
-            log("⚠️ OCR未找到'基建'，兜底点击")
-            click(DeviceConfig.MAIN_BASE)
-        }
-        
-        log("✅ 关弹窗模块完成")
+        log("=== [测试] 关弹窗 ===")
+        handleClearPopups()
         onAction?.invoke(TestAction.ModuleDone(TestModule.CLEAR_POPUPS))
     }
     
     private fun runBaseCollectModule() {
-        currentState = DailyState.BASE_COLLECT
-        onAction?.invoke(TestAction.StateChanged(currentState))
-        log("=== [测试] 基建收取（请已在基建界面） ===")
-        
-        delay(1000)
-        
-        // Step 1: 点击右上角蓝底铃铛 → 展开底部快捷栏
-        var bellOk = false
-        for (attempt in 1..3) {
-            if (!isRunning) break
-            checkPaused()
-            
-            val bellFound = checkColorInArea(DeviceConfig.BASE_BELL_AREA, DeviceConfig.COLOR_BASE_BELL)
-            if (bellFound != null) {
-                log("✅ 找到蓝底铃铛(第${attempt}次) → 点击 (${bellFound.first}, ${bellFound.second})")
-                clickAbs(bellFound.first, bellFound.second)
-            } else {
-                log("⚠️ 未识别到蓝底铃铛，固定位置点击")
-                val centerX = (DeviceConfig.BASE_BELL_AREA.leftPct + DeviceConfig.BASE_BELL_AREA.rightPct) / 2
-                val centerY = (DeviceConfig.BASE_BELL_AREA.topPct + DeviceConfig.BASE_BELL_AREA.bottomPct) / 2
-                click(DeviceConfig.PctCoord(centerX, centerY))
-            }
-            delay(1500)
-            
-            // 验证：底部是否出现蓝底按钮栏（颜色识别，比OCR可靠）
-            val barVisible = checkColorDense(DeviceConfig.BASE_BOTTOM_BAR_AREA, DeviceConfig.COLOR_BASE_BELL, minDensity = 0.08f)
-            if (barVisible != null) {
-                log("✅ 底部快捷栏已展开（蓝底颜色验证）")
-                bellOk = true
-                break
-            }
-            log("⚠️ 底部栏未出现，重试(${attempt}/3)")
-        }
-        if (!bellOk) {
-            log("⚠️ 铃铛点击3次仍未展开底部栏，继续尝试后续步骤")
-        }
-        
-        // Step 2: 依次点击底部快捷栏5个蓝底按钮
-        // v3.26: 改用颜色等分点击，避免OCR误识别到其他区域
-        val barArea = DeviceConfig.BASE_BOTTOM_BAR_AREA
-        // v3.33: 同一点连点 5 次（点掉一个，下一个按钮会顶上来）
-        for (i in 1..5) {
-            if (!isRunning) break
-            checkPaused()
-            log("✅ 底部栏第 $i/5 次点击 (${DeviceConfig.BASE_BAR_FIRST_ITEM.xPct}%, ${DeviceConfig.BASE_BAR_FIRST_ITEM.yPct}%)")
-            click(DeviceConfig.BASE_BAR_FIRST_ITEM)
-            delay(1500)
-        }
-        
-        // Step 3: 识别并点击会客室
-        delay(1000)
-        val meetingFound = checkOcrText("会客室", DeviceConfig.BASE_MEETING_ROOM_OCR_AREA)
-        if (meetingFound != null) {
-            log("✅ 找到'会客室' → 点击 (${meetingFound.first}, ${meetingFound.second})")
-            clickAbs(meetingFound.first, meetingFound.second)
-        } else {
-            log("⚠️ OCR未找到'会客室'，兜底点击固定位置")
-            click(DeviceConfig.BASE_MEETING_ROOM)
-        }
-        delay(2000)
-        
-        log("✅ 基建收取模块完成")
+        log("=== [测试] 清基建（请已在基建界面） ===")
+        handleBaseCollect()
         onAction?.invoke(TestAction.ModuleDone(TestModule.BASE_COLLECT))
     }
     
     private fun runClueExchangeModule() {
-        currentState = DailyState.CLUE_EXCHANGE
-        onAction?.invoke(TestAction.StateChanged(currentState))
-        log("=== [测试] 线索交流-简化版（请在会客室界面） ===")
-        
-        delay(1000)
-        click(DeviceConfig.MEETING_FRIEND)
-        delay(2000)
-        
-        log("✅ 线索交流模块完成(简化版)")
+        log("=== [测试] 线索交流（请已在会客室） ===")
+        handleClueExchange()
         onAction?.invoke(TestAction.ModuleDone(TestModule.CLUE_EXCHANGE))
     }
     
     private fun runFriendVisitModule() {
-        currentState = DailyState.CLUE_EXCHANGE
-        onAction?.invoke(TestAction.StateChanged(currentState))
-        log("=== [测试] 好友线索交流（从会客室开始） ===")
-
+        log("=== [测试] 好友线索交流（请已在会客室） ===")
         handleClueExchange()
-        if (!isRunning) {
-            onAction?.invoke(TestAction.ModuleDone(TestModule.FRIEND_VISIT))
-            return
-        }
-
-        currentState = DailyState.FRIEND_VISIT
-        onAction?.invoke(TestAction.StateChanged(currentState))
-
-        val visits = doFriendVisits()
-
-        log("✅ 好友线索交流完成，共访问 $visits 位")
+        if (isRunning) doFriendVisits()
         onAction?.invoke(TestAction.ModuleDone(TestModule.FRIEND_VISIT))
     }
-
+    
     private fun runRecruitModule() {
-        currentState = DailyState.RECRUIT
-        onAction?.invoke(TestAction.StateChanged(currentState))
         log("=== [测试] 公招（请在公招列表界面） ===")
-
-        collectRecruitCandidates()
-
-        for (i in 1..4) {
-            if (!isRunning) break
-            checkPaused()
-            recruitOneSlot(i)
-        }
-
-        log("✅ 公招模块完成")
+        doRecruit()
         onAction?.invoke(TestAction.ModuleDone(TestModule.RECRUIT))
     }
-
+    
     private fun runCreditShopModule() {
-        currentState = DailyState.CREDIT_SHOP
-        onAction?.invoke(TestAction.StateChanged(currentState))
         log("=== [测试] 信用商店（请在信用商店界面） ===")
-        
-        val collectFound = checkColorInArea(DeviceConfig.CREDIT_COLLECT_AREA, DeviceConfig.COLOR_CREDIT_COLLECT)
-        if (collectFound != null) {
-            log("收取信用 → 点击")
-            clickAbs(collectFound.first, collectFound.second)
-            delay(1500)
-        }
-        
-        var buyCount = 0
-        val allItems = DeviceConfig.CREDIT_ITEMS + DeviceConfig.CREDIT_ITEMS_ROW2
-        for (itemCoord in allItems) {
-            if (!isRunning) break
-            if (buyCount >= MAX_CREDIT_BUYS) break
-            
-            click(itemCoord)
-            delay(800)
-            
-            val buyFound = checkColorInArea(DeviceConfig.CREDIT_BUY_AREA, DeviceConfig.COLOR_CREDIT_BUY)
-            if (buyFound != null) {
-                log("购买确认 → 点击")
-                clickAbs(buyFound.first, buyFound.second)
-                buyCount++
-                delay(1000)
-            } else {
-                click(DeviceConfig.NAV_BACK)
-                delay(500)
-            }
-        }
-        
-        log("✅ 信用商店完成，购买 $buyCount 件")
-        
-        click(DeviceConfig.NAV_BACK)
-        delay(1500)
-        click(DeviceConfig.MAIN_TERMINAL)
-        delay(2000)
-        
-        log("✅ 信用商店模块完成")
+        handleCreditShop()
         onAction?.invoke(TestAction.ModuleDone(TestModule.CREDIT_SHOP))
     }
     
     private fun runBattle17Module() {
-        currentState = DailyState.BATTLE_1_7
-        onAction?.invoke(TestAction.StateChanged(currentState))
         log("=== [测试] 刷1-7（请在终端界面） ===")
-        
-        click(DeviceConfig.TERM_THEME_TAB)
-        delay(2000)
-        click(DeviceConfig.DARK_AGE_BELOW)
-        delay(2000)
-        click(DeviceConfig.GO_TO_CHAPTER)
-        delay(2000)
-        
-        // 单次战斗
-        click(DeviceConfig.STAGE_1_7)
-        delay(1500)
-        
-        val startBlue = waitForColorInArea(
-            DeviceConfig.BATTLE_START_BLUE_AREA, DeviceConfig.COLOR_BATTLE_START_BLUE, timeoutMs = 10000)
-        if (startBlue != null) {
-            clickAbs(startBlue.first, startBlue.second)
-        } else {
-            click(DeviceConfig.BATTLE_START_BLUE_AREA.let {
-                DeviceConfig.PctCoord((it.leftPct + it.rightPct) / 2, (it.topPct + it.bottomPct) / 2)
-            })
-        }
-        delay(2000)
-        
-        val startOrange = waitForColorInArea(
-            DeviceConfig.BATTLE_START_ORANGE_AREA, DeviceConfig.COLOR_BATTLE_START_ORANGE, timeoutMs = 10000)
-        if (startOrange != null) {
-            clickAbs(startOrange.first, startOrange.second)
-        } else {
-            click(DeviceConfig.BATTLE_START_ORANGE_AREA.let {
-                DeviceConfig.PctCoord((it.leftPct + it.rightPct) / 2, (it.topPct + it.bottomPct) / 2)
-            })
-        }
-        delay(2000)
-        
-        log("等待战斗结束...")
-        delay(BATTLE_WAIT_SEC * 1000L)
-        
-        val battleStart = System.currentTimeMillis()
-        while (System.currentTimeMillis() - battleStart < 300000 && isRunning) {
-            checkPaused()
-            val endFound = checkColorInArea(DeviceConfig.BATTLE_END_AREA, DeviceConfig.COLOR_BATTLE_END_WHITE)
-            if (endFound != null) {
-                log("✅ 战斗结束")
-                delay(1000)
-                click(DeviceConfig.BATTLE_CONTINUE)
-                delay(2000)
-                break
-            }
-            delay(BATTLE_CHECK_INTERVAL)
-        }
-        
-        log("✅ 刷1-7模块完成")
+        handleBattle17()
         onAction?.invoke(TestAction.ModuleDone(TestModule.BATTLE_1_7))
     }
     
     private fun runMissionModule() {
-        currentState = DailyState.MISSION
-        onAction?.invoke(TestAction.StateChanged(currentState))
         log("=== [测试] 领任务（请在主界面） ===")
-        
-        click(DeviceConfig.MISSION_MODULE)
-        delay(2000)
-        
-        // 日常收集×2
-        val collect1 = checkColorInArea(DeviceConfig.COLLECT_ALL_AREA, DeviceConfig.COLOR_MISSION_BLUE)
-        if (collect1 != null) {
-            log("日常收集全部 → 点击2下")
-            clickAbs(collect1.first, collect1.second)
-            delay(1000)
-            clickAbs(collect1.first, collect1.second)
-            delay(1500)
-        }
-        
-        // 切周常
-        click(DeviceConfig.WEEKLY_TAB)
-        delay(1500)
-        
-        // 周常收集×2
-        val collect2 = checkColorInArea(DeviceConfig.COLLECT_ALL_AREA, DeviceConfig.COLOR_MISSION_BLUE)
-        if (collect2 != null) {
-            log("周常收集全部 → 点击2下")
-            clickAbs(collect2.first, collect2.second)
-            delay(1000)
-            clickAbs(collect2.first, collect2.second)
-            delay(1500)
-        }
-        
-        click(DeviceConfig.NAV_BACK)
-        delay(1000)
-        
-        log("✅ 任务模块完成")
+        handleMission()
         onAction?.invoke(TestAction.ModuleDone(TestModule.MISSION))
     }
     
