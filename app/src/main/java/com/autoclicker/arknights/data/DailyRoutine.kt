@@ -584,6 +584,16 @@ class DailyRoutine(
         return if (canRefresh && !exhausted) {
             log("🔄 刷新标签（联络次数可用）")
             click(DeviceConfig.RECRUIT_REFRESH_BTN)
+            // 弹出「是否消耗1次联络机会？」→ 点右侧红色 ✓
+            delay(600)
+            val dialog = waitForOcrText("是否消耗", null, timeoutMs = 3000, intervalMs = 500)
+            if (dialog != null) {
+                log("✅ 确认消耗联络机会")
+                click(DeviceConfig.RECRUIT_REFRESH_CONFIRM)
+                delay(800)
+            } else {
+                log("⚠️ 未出现确认弹窗（可能已直接刷新）")
+            }
             true
         } else {
             log("⛔ 无刷新次数（人脉资源联络中）")
@@ -850,7 +860,12 @@ class DailyRoutine(
             if (!isRunning) return DailyState.DONE
             checkPaused()
             
-            val bellFound = checkColorInArea(DeviceConfig.BASE_BELL_AREA, DeviceConfig.COLOR_BASE_BELL)
+            var bellFound = checkColorInArea(DeviceConfig.BASE_BELL_AREA, DeviceConfig.COLOR_BASE_BELL)
+            if (bellFound == null) {
+                // 可能界面刚加载完，等 5 秒再看一次
+                delay(5000)
+                bellFound = checkColorInArea(DeviceConfig.BASE_BELL_AREA, DeviceConfig.COLOR_BASE_BELL)
+            }
             if (bellFound != null) {
                 log("✅ 找到蓝底铃铛(第${attempt}次) → 点击 (${bellFound.first}, ${bellFound.second})")
                 clickAbs(bellFound.first, bellFound.second)
@@ -875,15 +890,45 @@ class DailyRoutine(
             log("⚠️ 铃铛点击3次仍未展开底部栏，继续尝试后续步骤")
         }
         
-        // Step 2: 连点「可收获」位置 5 次
-        // v3.33: 点掉一个后下一个按钮会顶上这个位置，所以坐标不变、点 5 次即可
-        for (i in 1..5) {
+        // Step 2: 按名字逐个识别底部栏按钮再点（不再靠固定间隔，网卡也不会漏点）
+        // 顺序：可收获 → 订单交付 → 干员信赖 → 材料产出 → 队列轮换 → 干员休整
+        // 「材料产出」每 48h 才出现一次，识别不到自动跳过；
+        // 点它之后会弹「获得物资」，需要多点一次关闭，所以正常共 7 次点击
+        var clicked = 0
+        for (name in DeviceConfig.BASE_BAR_ITEMS) {
             if (!isRunning) return DailyState.DONE
             checkPaused()
-            log("✅ 底部栏第 $i/5 次点击 (${DeviceConfig.BASE_BAR_FIRST_ITEM.xPct}%, ${DeviceConfig.BASE_BAR_FIRST_ITEM.yPct}%)")
-            click(DeviceConfig.BASE_BAR_FIRST_ITEM)
-            delay(1500)
+
+            // 单项最多找 6 秒，找不到就跳过（例如材料产出未刷新）
+            val pos = waitForOcrText(name, DeviceConfig.BASE_BOTTOM_BAR_AREA, timeoutMs = 6000, intervalMs = 800)
+            if (pos == null) {
+                log("⏭「$name」未出现，跳过")
+                continue
+            }
+            clickAbs(pos.first, pos.second)
+            clicked++
+            log("✅ 底部栏[$clicked] 点击「$name」")
+            delay(1000)
+
+            // 材料产出会弹「获得物资」，点底部栏原位置关闭
+            if (name == "材料产出") {
+                delay(800)
+                log("📦 关闭「获得物资」弹窗")
+                click(DeviceConfig.BASE_BAR_FIRST_ITEM)
+                clicked++
+                delay(1000)
+            }
         }
+        log("✅ 底部栏共点击 $clicked 次")
+
+        // 最后在底部栏位置识别「线索」，识别到即可
+        val clue = checkOcrText("线索", DeviceConfig.BASE_BOTTOM_BAR_AREA)
+        if (clue != null) {
+            log("✅ 识别到底部「线索」入口")
+        } else {
+            log("⚠️ 未识别到底部「线索」")
+        }
+
         delay(1000)
         val meetingFound = checkOcrText("会客室", DeviceConfig.BASE_MEETING_ROOM_OCR_AREA)
         if (meetingFound != null) {
@@ -952,21 +997,7 @@ class DailyRoutine(
 
         val visits = doFriendVisits()
 
-        // 离开前确认页面已加载完成（「访问下位」再出现一次）
-        if (isRunning) waitVisitPageReady()
-
-        // 点左上角小房子 → 打开导航栏
-        log("点小房子打开导航栏")
-        val homeTab = checkOcrText("首页", DeviceConfig.NAV_HOME_TAB_AREA)
-        if (homeTab != null) {
-            clickAbs(homeTab.first, homeTab.second)
-        } else {
-            click(DeviceConfig.NAV_HOME_TAB)
-        }
-        delay(1500)
-
-        // 导航栏「公开招募」
-        openRecruitFromNav()
+        finishFriendVisitNav()
 
         log("✅ 好友访问完成，共访问 $visits 位好友")
         return DailyState.RECRUIT
@@ -1047,6 +1078,27 @@ class DailyRoutine(
         }
         log("⚠️ 等待加载超时，仍尝试离开")
         return false
+    }
+
+    /**
+     * 好友访问收尾（状态机与测试模块共用）：
+     * 确认页面加载完成 → 点小房子 → 导航栏点公开招募
+     */
+    private fun finishFriendVisitNav() {
+        if (!isRunning) return
+        waitVisitPageReady()
+        if (!isRunning) return
+
+        log("点小房子打开导航栏")
+        val homeTab = checkOcrText("首页", DeviceConfig.NAV_HOME_TAB_AREA)
+        if (homeTab != null) {
+            clickAbs(homeTab.first, homeTab.second)
+        } else {
+            click(DeviceConfig.NAV_HOME_TAB)
+        }
+        delay(1500)
+
+        openRecruitFromNav()
     }
 
     /** 从导航栏进入公开招募 */
@@ -1584,7 +1636,10 @@ class DailyRoutine(
     private fun runFriendVisitModule() {
         log("=== [测试] 好友线索交流（请已在会客室） ===")
         handleClueExchange()
-        if (isRunning) doFriendVisits()
+        if (isRunning) {
+            doFriendVisits()
+            finishFriendVisitNav()
+        }
         onAction?.invoke(TestAction.ModuleDone(TestModule.FRIEND_VISIT))
     }
     

@@ -131,11 +131,21 @@ object DeviceConfig {
     
     /** 蓝底铃铛搜索区域 — v3.33 实测：右侧 NOTIFICATION 面板（不是顶部货币栏！）
      *  旧区域 (82,1)-(96,8) 会命中龙门币图标，已废弃 */
-    val BASE_BELL_AREA = PctRect(90f, 13f, 100f, 27f)
+    val BASE_BELL_AREA = PctRect(88f, 9f, 100f, 24f)
     
-    /** 基建底部快捷栏最左侧「可收获」位置 — 点掉后下一个按钮会顶上这个位置
-     *  所以不需要逐项找坐标，同一个点连点 5 次即可 */
+    /** 基建底部快捷栏最左侧「可收获」位置（也用于关闭「获得物资」弹窗） */
     val BASE_BAR_FIRST_ITEM = PctCoord(12.5f, 95.5f)
+    
+    /** 基建底部快捷栏按钮，按从左到右的顺序（OCR 按名字找，识别不到就跳过）
+     *  「材料产出」每 48 小时才有一次，点完会弹「获得物资」需要多点一次关闭 */
+    val BASE_BAR_ITEMS = listOf(
+        "可收获",
+        "订单交付",
+        "干员信赖",
+        "材料产出",
+        "队列轮换",
+        "干员休整"
+    )
     
     /** 底部功能栏"可收获"按钮 (第二项) ⚠️需OCR确认 */
     val BASE_HARVEST = PctCoord(20f, 95f)
@@ -277,6 +287,9 @@ object DeviceConfig {
     
     /** 招募时限「01」下方的下箭头 — 点一下 01:00 直接跳到 09:00 ✅实测 */
     val RECRUIT_HOUR_DOWN = PctCoord(37.8f, 42.5f)
+    
+    /** 刷新标签后的「是否消耗1次联络机会？」确认弹窗 — 右侧红色 ✓ ✅实测 */
+    val RECRUIT_REFRESH_CONFIRM = PctCoord(67.5f, 68.0f)
     
     /** 详情页右下角蓝色带勾确认按钮 */
     val RECRUIT_CONFIRM_BTN = PctCoord(71.3f, 82.9f)
