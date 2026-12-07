@@ -380,7 +380,7 @@ internal fun FloatingWindowService.showTestStatusBar(moduleName: String) {
     val displayMetrics = resources.displayMetrics
     val screenWidth = displayMetrics.widthPixels
     
-    // 两行布局：上面是"正在做什么"，下面是阶段 + 停止按钮
+    // 两行布局（不可触摸，避免挡住游戏按钮）：上面是"正在做什么"，下面是阶段
     val statusBar = android.widget.LinearLayout(this).apply {
         orientation = android.widget.LinearLayout.VERTICAL
         setBackgroundColor(android.graphics.Color.argb(210, 25, 25, 25))
@@ -416,31 +416,17 @@ internal fun FloatingWindowService.showTestStatusBar(moduleName: String) {
         layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
     
-    val stopBtn = android.widget.TextView(this).apply {
-        text = "■ 停止"
-        setTextColor(android.graphics.Color.WHITE)
-        textSize = 14f
-        setPadding(20, 6, 20, 6)
-        setBackgroundColor(android.graphics.Color.argb(230, 200, 50, 50))
-    }
-    stopBtn.setOnClickListener {
-        dailyRoutine?.stop()
-        hideTestStatusBar()
-        hideTestClickMarker()
-        isTestRunning = false
-        dailyRoutine = null
-        Toast.makeText(this, "已停止", Toast.LENGTH_SHORT).show()
-    }
-    
+    // 状态栏只做展示，不接收触摸 —— 否则会挡住下面要点的游戏按钮
     bottomRow.addView(stateText)
-    bottomRow.addView(stopBtn)
     statusBar.addView(bottomRow)
     
     testStatusBarParams = WindowManager.LayoutParams(
         screenWidth,
         android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
         windowType,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+        // NOT_TOUCHABLE：状态栏只做展示，触摸穿透到底下的游戏界面
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
         PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.TOP or Gravity.START

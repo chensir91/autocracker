@@ -115,6 +115,15 @@ internal fun FloatingWindowService.createFloatingWindow() {
     
     floatingView.findViewById<ImageButton>(R.id.btnStop).setOnClickListener {
         stop()
+        // 测试/一键日常也要一起停（状态栏已改为穿透，停止只能从这里点）
+        if (isTestRunning) {
+            dailyRoutine?.stop()
+            dailyRoutine = null
+            isTestRunning = false
+            hideTestStatusBar()
+            hideTestClickMarker()
+            Toast.makeText(this, "已停止", Toast.LENGTH_SHORT).show()
+        }
     }
     
 
