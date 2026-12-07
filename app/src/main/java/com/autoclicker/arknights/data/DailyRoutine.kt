@@ -729,7 +729,7 @@ class DailyRoutine(
         
         // Step 1: OCR等待"今日配给"弹窗出现 → 点击确认按钮领取
         // 没识别到就一直等，不跳下一步（进游戏后必有此弹窗）
-        val dailyRation = waitForOcrText("今日配给", timeoutMs = 60000, intervalMs = 800)
+        val dailyRation = waitForOcrText("今日配给", DeviceConfig.DAILY_RATION_OCR_AREA, timeoutMs = 60000, intervalMs = 800)
         if (dailyRation != null) {
             log("✅ OCR识别到'今日配给' → 点击确认按钮领取")
             val confirmFound = searchConfirmButton()
@@ -899,13 +899,15 @@ class DailyRoutine(
             if (!isRunning) return DailyState.DONE
             checkPaused()
 
-            // 单项最多找 6 秒，找不到就跳过（例如材料产出未刷新）
-            val pos = waitForOcrText(name, DeviceConfig.BASE_BOTTOM_BAR_AREA, timeoutMs = 6000, intervalMs = 800)
+            // 只在底栏第一格识别（点掉一个，下一个会滑进这一格）
+            val pos = waitForOcrText(name, DeviceConfig.BASE_BAR_FIRST_SLOT_AREA, timeoutMs = 6000, intervalMs = 800)
             if (pos == null) {
                 log("⏭「$name」未出现，跳过")
                 continue
             }
-            clickAbs(pos.first, pos.second)
+            // 等缩进动画结束再点，否则会点到动画中途的位置
+            delay(1000)
+            click(DeviceConfig.BASE_BAR_FIRST_ITEM)
             clicked++
             log("✅ 底部栏[$clicked] 点击「$name」")
             delay(1000)

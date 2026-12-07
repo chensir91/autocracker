@@ -93,6 +93,10 @@ object DeviceConfig {
     /** 今日配给弹窗-黄色徽章搜索区域 (屏幕中央) ✅截图验证 */
     val DAILY_RATION_BADGE_AREA = PctRect(35f, 35f, 65f, 65f)
     
+    /** 「今日配给」文字的 OCR 搜索区域 —— 必须限定在中央弹窗内，
+     *  全屏搜索会误匹配到加载画面/状态栏的文字 */
+    val DAILY_RATION_OCR_AREA = PctRect(20f, 20f, 80f, 80f)
+    
     /** 今日配给弹窗-确认按钮(底部中心黑色圆形) ✅截图验证 */
     val DAILY_RATION_CONFIRM = PctCoord(50f, 82f)
     
@@ -135,6 +139,10 @@ object DeviceConfig {
     
     /** 基建底部快捷栏最左侧「可收获」位置（也用于关闭「获得物资」弹窗） */
     val BASE_BAR_FIRST_ITEM = PctCoord(12.5f, 95.5f)
+    
+    /** 底栏第一格的识别区域 —— 点掉一个后下一个按钮会滑进这一格，
+     *  所以只在固定位置识别，且识别后要等缩进动画结束再点 */
+    val BASE_BAR_FIRST_SLOT_AREA = PctRect(7f, 91f, 19f, 100f)
     
     /** 基建底部快捷栏按钮，按从左到右的顺序（OCR 按名字找，识别不到就跳过）
      *  「材料产出」每 48 小时才有一次，点完会弹「获得物资」需要多点一次关闭 */
