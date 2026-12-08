@@ -350,6 +350,15 @@ internal fun FloatingWindowService.togglePause() {
  */
 internal fun FloatingWindowService.stop() {
     stopClicking()
+    // 测试/一键日常跑的是 DailyRoutine，也要一起停
+    if (isTestRunning) {
+        dailyRoutine?.stop()
+        dailyRoutine = null
+        isTestRunning = false
+        hideTestStatusBar()
+        hideTestClickMarker()
+        updateButtonStates()
+    }
     Toast.makeText(this, getString(R.string.btn_stop), Toast.LENGTH_SHORT).show()
 }
 

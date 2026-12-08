@@ -419,7 +419,17 @@ class MainActivity : AppCompatActivity() {
      */
     private fun updateUIFromService() {
         floatingService?.let { service ->
-            updateUIFromState(service.getState())
+            if (service.isTestRunning) {
+                // 测试/一键日常运行中：连点引擎是空闲态，但界面要能停止
+                binding.tvStatus.text = "测试运行中"
+                binding.btnStart.isEnabled = false
+                binding.btnPause.visibility = View.GONE
+                binding.btnStop.visibility = View.VISIBLE
+                binding.btnStop.isEnabled = true
+                binding.btnRecord.isEnabled = false
+            } else {
+                updateUIFromState(service.getState())
+            }
             binding.tvPointInfo.text = getString(R.string.point_recorded, service.getRecordedPoints().size)
             refreshPointList()
         }
