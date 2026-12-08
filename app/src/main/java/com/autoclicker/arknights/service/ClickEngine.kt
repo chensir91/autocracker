@@ -418,6 +418,15 @@ internal fun FloatingWindowService.updateButtonStates() {
                 btnSettings?.isEnabled = false
                 tvStartPauseLabel?.text = "继续"
             }
+            isTestRunning -> {
+                // 测试/一键日常运行中：连点引擎自身是空闲的，但必须让「停止」可点
+                btnRecord?.isEnabled = false
+                btnStartPause?.isEnabled = false
+                btnStop?.isEnabled = true
+                btnSettings?.isEnabled = false
+                tvStartPauseLabel?.text = "运行中"
+                tvRecordLabel?.text = "录制"
+            }
             else -> {
                 btnRecord?.isEnabled = true
                 btnRecord?.setImageResource(android.R.drawable.ic_menu_edit)

@@ -337,6 +337,7 @@ private fun FloatingWindowService.setupDailyRoutine(label: String): DailyRoutine
 private fun FloatingWindowService.finishDailyRun(finalText: String = "已结束") {
     updateTestStatusBar(null, null, finalText)
     isTestRunning = false
+    updateButtonStates()
     dailyRoutine = null
     handler.postDelayed({
         hideTestStatusBar()
