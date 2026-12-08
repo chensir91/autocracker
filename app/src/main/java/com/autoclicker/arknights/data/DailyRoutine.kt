@@ -1088,6 +1088,8 @@ class DailyRoutine(
      */
     private fun finishFriendVisitNav() {
         if (!isRunning) return
+        // 第 11 次点击后页面还在加载，先等 5 秒，否则会在加载中点小房子
+        delay(5000)
         waitVisitPageReady()
         if (!isRunning) return
 
