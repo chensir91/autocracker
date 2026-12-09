@@ -286,6 +286,15 @@ private fun FloatingWindowService.setupDailyRoutine(label: String): DailyRoutine
         Toast.makeText(this, "[v$versionName] $msg", Toast.LENGTH_LONG).show()
     }
 
+    // 截图时把覆盖层藏起来（否则会挡住顶部的 X 按钮等），点击时按落点临时移除
+    routine.onBeforeCapture = {
+        setOverlaysVisible(false)
+        try { Thread.sleep(60) } catch (_: InterruptedException) {}
+    }
+    routine.onAfterCapture = { setOverlaysVisible(true) }
+    routine.onBeforeTap = { x, y -> hideOverlaysForTap(x, y) }
+    routine.onAfterTap = { _, _ -> restoreOverlaysAfterTap() }
+
     // 把日志直接显示在状态栏第一行，随时能看到"这一步在干嘛"
     routine.onLog = { msg ->
         handler.post { updateTestStatusBar(null, null, msg) }
@@ -337,6 +346,7 @@ private fun FloatingWindowService.setupDailyRoutine(label: String): DailyRoutine
 private fun FloatingWindowService.finishDailyRun(finalText: String = "已结束") {
     updateTestStatusBar(null, null, finalText)
     isTestRunning = false
+    forceRestoreOverlays()
     updateButtonStates()
     dailyRoutine = null
     handler.postDelayed({
@@ -378,54 +388,33 @@ internal fun FloatingWindowService.showTestStatusBar(moduleName: String) {
         WindowManager.LayoutParams.TYPE_PHONE
     }
     
-    val displayMetrics = resources.displayMetrics
-    val screenWidth = displayMetrics.widthPixels
+    val screenWidth = ScreenUtils.realSize(this).first
     
-    // 两行布局（不可触摸，避免挡住游戏按钮）：上面是"正在做什么"，下面是阶段
+    // 单行紧凑状态栏：高度约 40px，尽量减少对游戏画面的遮挡
     val statusBar = android.widget.LinearLayout(this).apply {
-        orientation = android.widget.LinearLayout.VERTICAL
-        setBackgroundColor(android.graphics.Color.argb(210, 25, 25, 25))
-        setPadding(16, 10, 16, 10)
+        orientation = android.widget.LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        setBackgroundColor(android.graphics.Color.argb(160, 20, 20, 20))
+        setPadding(12, 8, 12, 8)
     }
     
-    // ---- 第一行：当前动作 ----
-    val actionText = android.widget.TextView(this).apply {
+    val textView = android.widget.TextView(this).apply {
         id = android.R.id.text1
-        text = "准备中…"
+        text = moduleName
         setTextColor(android.graphics.Color.WHITE)
-        textSize = 15f
-        maxLines = 2
+        textSize = 13f
+        maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
     }
-    statusBar.addView(actionText, android.widget.LinearLayout.LayoutParams(
+    statusBar.addView(textView, android.widget.LinearLayout.LayoutParams(
         android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
         android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
     ))
-    
-    // ---- 第二行：阶段名 + 停止 ----
-    val bottomRow = android.widget.LinearLayout(this).apply {
-        orientation = android.widget.LinearLayout.HORIZONTAL
-        gravity = android.view.Gravity.CENTER_VERTICAL
-        setPadding(0, 6, 0, 0)
-    }
-    
-    val stateText = android.widget.TextView(this).apply {
-        id = android.R.id.text2
-        text = moduleName
-        setTextColor(android.graphics.Color.argb(220, 120, 220, 120))
-        textSize = 13f
-        layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-    }
-    
-    // 状态栏只做展示，不接收触摸 —— 否则会挡住下面要点的游戏按钮
-    bottomRow.addView(stateText)
-    statusBar.addView(bottomRow)
     
     testStatusBarParams = WindowManager.LayoutParams(
         screenWidth,
         android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
         windowType,
-        // NOT_TOUCHABLE：状态栏只做展示，触摸穿透到底下的游戏界面
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
         PixelFormat.TRANSLUCENT
@@ -453,21 +442,126 @@ internal fun FloatingWindowService.updateTestStatusBar(
     actionText: String?,
     stateName: String? = null
 ) {
+    if (stateName != null) currentStageText = stateName
+    
     testStatusBar?.let { bar ->
-        val actionTv = bar.findViewById<TextView>(android.R.id.text1)
-        val stateTv = bar.findViewById<TextView>(android.R.id.text2)
+        val tv = bar.findViewById<android.widget.TextView>(android.R.id.text1) ?: return@let
+        val action = when {
+            clickX != null && clickY != null -> "点击($clickX, $clickY)"
+            actionText != null -> actionText
+            else -> null
+        }
+        val stage = currentStageText
+        tv.text = when {
+            action != null && stage != null -> "【$stage】$action"
+            action != null -> action
+            stage != null -> stage
+            else -> tv.text
+        }
+    }
+}
+
+
+/**
+ * 截图/点击时控制覆盖层可见性
+ *
+ * MIUI 上 FLAG_NOT_TOUCHABLE 不可靠，覆盖层会拦截派发的手势；
+ * 截图时覆盖层也会污染画面（挡住顶部 X 按钮等）。
+ */
+internal fun FloatingWindowService.setOverlaysVisible(visible: Boolean) {
+    val alpha = if (visible) 1f else 0f
+    try {
+        if (isFloatingViewReady() && !floatRemovedForTap) {
+            layoutParams.alpha = alpha
+            windowManager.updateViewLayout(floatingView, layoutParams)
+        }
+    } catch (_: Exception) {}
+    try {
+        val bar = testStatusBar
+        val params = testStatusBarParams
+        if (bar != null && params != null && !barRemovedForTap) {
+            params.alpha = alpha
+            windowManager.updateViewLayout(bar, params)
+        }
+    } catch (_: Exception) {}
+}
+
+
+/** 在主线程执行并等待完成，超时继续（避免卡死） */
+private fun FloatingWindowService.runOnMainSync(timeoutMs: Long = 300, block: () -> Unit) {
+    val latch = java.util.concurrent.CountDownLatch(1)
+    handler.post {
+        try { block() } catch (_: Exception) {} finally { latch.countDown() }
+    }
+    try {
+        latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+    } catch (_: InterruptedException) {}
+}
+
+
+/**
+ * 点击前：落点若被状态栏/悬浮窗盖住，就临时移除该窗口
+ * （MIUI 上只有移除窗口，手势才能真正落到游戏上）
+ */
+internal fun FloatingWindowService.hideOverlaysForTap(x: Int, y: Int) {
+    var removed = false
+    runOnMainSync {
+        val loc = IntArray(2)
         
-        when {
-            clickX != null && clickY != null -> {
-                actionTv?.text = "点击($clickX, $clickY)"
-            }
-            actionText != null -> {
-                actionTv?.text = actionText
+        testStatusBar?.let { bar ->
+            bar.getLocationOnScreen(loc)
+            if (x >= loc[0] - 20 && x <= loc[0] + bar.width + 20 &&
+                y >= loc[1] - 20 && y <= loc[1] + bar.height + 20) {
+                try {
+                    windowManager.removeView(bar)
+                    barRemovedForTap = true
+                    removed = true
+                    Log.d(FloatingWindowService.TAG, "点击前移除状态栏 ($x,$y)")
+                } catch (_: Exception) {}
             }
         }
         
-        if (stateName != null) {
-            stateTv?.text = stateName
+        if (isFloatingViewReady()) {
+            floatingView.getLocationOnScreen(loc)
+            if (x >= loc[0] - 20 && x <= loc[0] + floatingView.width + 20 &&
+                y >= loc[1] - 20 && y <= loc[1] + floatingView.height + 20) {
+                try {
+                    windowManager.removeView(floatingView)
+                    floatRemovedForTap = true
+                    removed = true
+                    Log.d(FloatingWindowService.TAG, "点击前移除悬浮窗 ($x,$y)")
+                } catch (_: Exception) {}
+            }
+        }
+    }
+    if (removed) {
+        try { Thread.sleep(80) } catch (_: InterruptedException) {}
+    }
+}
+
+
+/** 点击后：把临时移除的窗口加回来 */
+internal fun FloatingWindowService.restoreOverlaysAfterTap() {
+    if (!floatRemovedForTap && !barRemovedForTap) return
+    try { Thread.sleep(120) } catch (_: InterruptedException) {}
+    forceRestoreOverlays()
+}
+
+
+/** 收尾/停止时强制恢复被移除的覆盖层 */
+internal fun FloatingWindowService.forceRestoreOverlays() {
+    runOnMainSync {
+        if (floatRemovedForTap) {
+            try { windowManager.addView(floatingView, layoutParams) } catch (_: Exception) {}
+            floatRemovedForTap = false
+        }
+        if (barRemovedForTap) {
+            val bar = testStatusBar
+            val params = testStatusBarParams
+            if (bar != null && params != null) {
+                try { windowManager.addView(bar, params) } catch (_: Exception) {}
+            }
+            barRemovedForTap = false
         }
     }
 }

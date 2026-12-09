@@ -57,6 +57,13 @@ import kotlin.random.Random
  */
 class FloatingWindowService : Service() {
 
+    /** 点击时临时移除覆盖层的标记（MIUI 上 FLAG_NOT_TOUCHABLE 不可靠） */
+    internal var floatRemovedForTap = false
+    internal var barRemovedForTap = false
+    
+    /** 当前阶段名，用于单行状态栏拼接 */
+    internal var currentStageText: String? = null
+    
     /** 供扩展函数判断悬浮窗是否已创建（扩展里访问不到 lateinit 的后端字段） */
     internal fun isFloatingViewReady(): Boolean = this::floatingView.isInitialized
     

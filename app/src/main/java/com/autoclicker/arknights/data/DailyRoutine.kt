@@ -112,6 +112,12 @@ class DailyRoutine(
     var onError: ((String) -> Unit)? = null
     var onAction: ((TestAction) -> Unit)? = null
     
+    // ===== 覆盖层钩子（截图/点击时临时隐藏状态栏和悬浮窗）=====
+    var onBeforeCapture: (() -> Unit)? = null
+    var onAfterCapture: (() -> Unit)? = null
+    var onBeforeTap: ((Int, Int) -> Unit)? = null
+    var onAfterTap: ((Int, Int) -> Unit)? = null
+    
     // ============ 工具方法 ============
     
     private fun Pct2Abs(coord: DeviceConfig.PctCoord): Pair<Int, Int> {
@@ -123,7 +129,12 @@ class DailyRoutine(
     }
     
     private fun screenshot(): Bitmap? {
-        val bmp = ScreenshotHelper.captureScreen(service)
+        onBeforeCapture?.invoke()
+        val bmp = try {
+            ScreenshotHelper.captureScreen(service)
+        } finally {
+            onAfterCapture?.invoke()
+        }
         if (bmp == null) {
             Log.w(TAG, "截图返回null，可能缺少截图权限")
             return null
@@ -220,7 +231,12 @@ class DailyRoutine(
     private fun clickAbs(x: Int, y: Int) {
         log("点击 ($x, $y)")
         onAction?.invoke(TestAction.Click(x, y))
-        ClickUtils.click(service, x.toFloat(), y.toFloat())
+        onBeforeTap?.invoke(x, y)
+        try {
+            ClickUtils.click(service, x.toFloat(), y.toFloat())
+        } finally {
+            onAfterTap?.invoke(x, y)
+        }
     }
     
     private fun delay(ms: Long) {
@@ -760,13 +776,31 @@ class DailyRoutine(
             }
             
             // 不在主界面 → 搜索X按钮并点击
-            val xPositions = searchAllPopupX()
+            var xPositions = searchAllPopupX()
             if (xPositions.isEmpty()) {
+                // 连续 3 轮识别不到 X → 按固定坐标逐个点一遍（颜色检测失效时的兜底）
                 if (popupRound >= 3) {
-                    log("⚠️ 连续3轮无X且未找到基建，兜底点击基建位置")
-                    click(DeviceConfig.MAIN_BASE)
-                    delay(2000)
-                    return DailyState.BASE_COLLECT
+                    log("⚠️ 连续3轮识别不到X → 改用固定坐标兜底")
+                    for ((i, area) in DeviceConfig.POPUP_X_AREAS.withIndex()) {
+                        val cx = (area.leftPct + area.rightPct) / 2f
+                        val cy = (area.topPct + area.bottomPct) / 2f
+                        log("  → 兜底点击X位置${i + 1} (${"%.1f".format(cx)}%, ${"%.1f".format(cy)}%)")
+                        click(DeviceConfig.PctCoord(cx, cy))
+                        delay(1200)
+                    }
+                    delay(1000)
+                    // 兜底点完再看一眼是否已到主界面
+                    if (checkOcrText("基建", DeviceConfig.MAIN_BASE_SEARCH_AREA) != null) {
+                        log("✅ 兜底后已回到主界面")
+                        return DailyState.BASE_COLLECT
+                    }
+                    if (popupRound >= 5) {
+                        log("⚠️ 兜底多轮无果，按主界面处理")
+                        click(DeviceConfig.MAIN_BASE)
+                        delay(2000)
+                        return DailyState.BASE_COLLECT
+                    }
+                    continue
                 }
                 delay(800)
                 continue

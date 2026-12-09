@@ -357,6 +357,7 @@ internal fun FloatingWindowService.stop() {
         isTestRunning = false
         hideTestStatusBar()
         hideTestClickMarker()
+        forceRestoreOverlays()
         updateButtonStates()
     }
     Toast.makeText(this, getString(R.string.btn_stop), Toast.LENGTH_SHORT).show()
