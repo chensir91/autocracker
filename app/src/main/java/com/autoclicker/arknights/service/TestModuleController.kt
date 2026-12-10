@@ -432,8 +432,11 @@ internal fun FloatingWindowService.showTestStatusBar(moduleName: String) {
     bottomRow.addView(stopBtn)
     statusBar.addView(bottomRow)
     
+    val screenHeight = ScreenUtils.realSize(this).second
+    val barWidth = (screenWidth * 0.62f).toInt()
+    
     val params = WindowManager.LayoutParams(
-        screenWidth,
+        barWidth,
         android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
         windowType,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
@@ -460,8 +463,11 @@ internal fun FloatingWindowService.showTestStatusBar(moduleName: String) {
                 true
             }
             MotionEvent.ACTION_MOVE -> {
-                params.x = startX + (event.rawX - downRawX).toInt()
-                params.y = startY + (event.rawY - downRawY).toInt()
+                // 限制在屏幕内，避免拖动后按钮被推出可视区域
+                val maxX = (screenWidth - barWidth).coerceAtLeast(0)
+                val maxY = (screenHeight - statusBar.height).coerceAtLeast(0)
+                params.x = (startX + (event.rawX - downRawX).toInt()).coerceIn(0, maxX)
+                params.y = (startY + (event.rawY - downRawY).toInt()).coerceIn(0, maxY)
                 try {
                     windowManager.updateViewLayout(statusBar, params)
                 } catch (_: Exception) {}
