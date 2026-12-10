@@ -111,12 +111,7 @@ class DailyRoutine(
     var onDone: (() -> Unit)? = null
     var onError: ((String) -> Unit)? = null
     var onAction: ((TestAction) -> Unit)? = null
-    
-    // ===== 覆盖层钩子（截图/点击时临时隐藏状态栏和悬浮窗）=====
-    var onBeforeCapture: (() -> Unit)? = null
-    var onAfterCapture: (() -> Unit)? = null
-    var onBeforeTap: ((Int, Int) -> Unit)? = null
-    var onAfterTap: ((Int, Int) -> Unit)? = null
+
     
     // ============ 工具方法 ============
     
@@ -129,12 +124,7 @@ class DailyRoutine(
     }
     
     private fun screenshot(): Bitmap? {
-        onBeforeCapture?.invoke()
-        val bmp = try {
-            ScreenshotHelper.captureScreen(service)
-        } finally {
-            onAfterCapture?.invoke()
-        }
+        val bmp = ScreenshotHelper.captureScreen(service)
         if (bmp == null) {
             Log.w(TAG, "截图返回null，可能缺少截图权限")
             return null
@@ -231,12 +221,7 @@ class DailyRoutine(
     private fun clickAbs(x: Int, y: Int) {
         log("点击 ($x, $y)")
         onAction?.invoke(TestAction.Click(x, y))
-        onBeforeTap?.invoke(x, y)
-        try {
-            ClickUtils.click(service, x.toFloat(), y.toFloat())
-        } finally {
-            onAfterTap?.invoke(x, y)
-        }
+        ClickUtils.click(service, x.toFloat(), y.toFloat())
     }
     
     private fun delay(ms: Long) {
