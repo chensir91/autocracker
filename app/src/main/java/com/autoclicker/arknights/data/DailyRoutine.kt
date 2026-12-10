@@ -100,6 +100,9 @@ class DailyRoutine(
     /** 用户点了停止 — 所有阻塞点立刻抛出中断退出 */
     @Volatile private var cancelled = false
     
+    /** 最近一次截图是否失败（失败时禁止用固定坐标盲点） */
+    @Volatile private var captureFailed = false
+    
     /** 刷1-7次数（可外部设置） */
     @Volatile var battleCount: Int = DEFAULT_BATTLE_COUNT
     
@@ -124,11 +127,21 @@ class DailyRoutine(
     }
     
     private fun screenshot(): Bitmap? {
-        val bmp = ScreenshotHelper.captureScreen(service)
+        // 截图偶发失败，重试 3 次；仍失败则标记，避免上层用固定坐标盲点
+        var bmp: Bitmap? = null
+        for (attempt in 1..3) {
+            bmp = ScreenshotHelper.captureScreen(service)
+            if (bmp != null) break
+            if (attempt < 3) {
+                try { Thread.sleep(300) } catch (_: InterruptedException) {}
+            }
+        }
         if (bmp == null) {
-            Log.w(TAG, "截图返回null，可能缺少截图权限")
+            captureFailed = true
+            Log.w(TAG, "截图连续失败3次，可能缺少截图权限")
             return null
         }
+        captureFailed = false
         // 首次截图：综合校准屏幕尺寸
         if (!screenDimVerified) {
             val bmpW = bmp.width
@@ -453,6 +466,40 @@ class DailyRoutine(
         return false
     }
     
+    /**
+     * 从 OCR 结果里挑最合适的一个块
+     *
+     * ML Kit 同时返回「行级块」和「元素级块」。导航栏那种一整行会被识别成一个块，
+     * 用 contains 取到行块中心就会点到隔壁图标（公开招募 → 干员寻访）。
+     * 规则：中心点落在搜索区域内优先 → 文本完全相同 > 文本最短 > 面积最小
+     */
+    private fun pickBestOcrMatch(
+        blocks: List<OcrHelper.TextBlock>,
+        target: String,
+        centerArea: android.graphics.Rect? = null
+    ): OcrHelper.TextBlock? {
+        val candidates = blocks.filter { ocrMatch(it.text, target) }
+        if (candidates.isEmpty()) return null
+        
+        val targetNorm = normOcr(target)
+        
+        fun inArea(b: OcrHelper.TextBlock): Boolean {
+            if (centerArea == null) return true
+            val cx = b.boundingBox.centerX()
+            val cy = b.boundingBox.centerY()
+            return centerArea.contains(cx, cy)
+        }
+        
+        return candidates
+            .sortedWith(
+                compareByDescending<OcrHelper.TextBlock> { inArea(it) }
+                    .thenBy { if (normOcr(it.text) == targetNorm) 0 else 1 }
+                    .thenBy { it.text.length }
+                    .thenBy { it.boundingBox.width() * it.boundingBox.height() }
+            )
+            .firstOrNull()
+    }
+
     /** 把当前画面 OCR 到的文字打出来，方便排查"为什么没找到目标文字" */
     private fun logOcrSnapshot(reason: String) {
         val bmp = screenshot()
@@ -475,7 +522,7 @@ class DailyRoutine(
         val blocks = OcrHelper.recognizeText(bmp).filter {
             absArea == null || android.graphics.Rect.intersects(it.boundingBox, absArea)
         }
-        val hit = blocks.firstOrNull { ocrMatch(it.text, targetText) }
+        val hit = pickBestOcrMatch(blocks, targetText, absArea)
         val screenCoord = hit?.let {
             val cx = it.boundingBox.left + it.boundingBox.width() / 2
             val cy = it.boundingBox.top + it.boundingBox.height() / 2
@@ -514,10 +561,14 @@ class DailyRoutine(
     private fun ocrFindAll(targetText: String, area: DeviceConfig.PctRect): List<Pair<Int, Int>> {
         val bmp = screenshot() ?: return emptyList()
         val absArea = screenToBmpRect(area, bmp)
-        val hits = OcrHelper.recognizeText(bmp).filter {
+        val blocks = OcrHelper.recognizeText(bmp).filter {
             ocrMatch(it.text, targetText) &&
                 android.graphics.Rect.intersects(it.boundingBox, absArea)
-        }.map {
+        }
+        // 先按「中心在区域内」的块挑，避免行级大块的中心偏到隔壁
+        val preferred = blocks.filter { absArea.contains(it.boundingBox.centerX(), it.boundingBox.centerY()) }
+            .ifEmpty { blocks }
+        val hits = preferred.map {
             val cx = it.boundingBox.left + it.boundingBox.width() / 2
             val cy = it.boundingBox.top + it.boundingBox.height() / 2
             bmpToScreen(cx, cy, bmp)
@@ -1166,6 +1217,12 @@ class DailyRoutine(
 
     /** 公招核心流程：领取已完成 + 4 个空位各招一次（状态机与测试模块共用） */
     private fun doRecruit() {
+        // 先确认在公招列表界面，避免在别的界面盲点
+        if (!waitRecruitScreen()) {
+            log("❌ 未检测到公开招募界面，已中止（请先进入公招列表）")
+            onError?.invoke("请先进入公开招募界面")
+            return
+        }
         collectRecruitCandidates()
 
         for (i in 1..4) {
@@ -1174,6 +1231,22 @@ class DailyRoutine(
             log("--- 开始招募第 $i/4 位 ---")
             recruitOneSlot(i)
         }
+    }
+
+    /**
+     * 确认当前在公开招募列表界面（标题「公开招募」或「开始招募干员/聘用候选人」）
+     * 最多等 5 秒，找不到就返回 false
+     */
+    private fun waitRecruitScreen(): Boolean {
+        val deadline = System.currentTimeMillis() + 5000
+        while (System.currentTimeMillis() < deadline && isRunning) {
+            checkPaused()
+            if (checkOcrText("公开招募", DeviceConfig.RECRUIT_LIST_OCR_AREA) != null) return true
+            if (checkOcrText("开始招募干员", DeviceConfig.RECRUIT_LIST_OCR_AREA) != null) return true
+            if (checkOcrText("聘用候选人", DeviceConfig.RECRUIT_LIST_OCR_AREA) != null) return true
+            delay(800)
+        }
+        return false
     }
 
     /** 领取已完成的招募结果（最多 4 个） */
@@ -1186,6 +1259,10 @@ class DailyRoutine(
             val target: Pair<Int, Int>
             if (candidates.isNotEmpty()) {
                 target = candidates.first()
+            } else if (captureFailed) {
+                log("❌ 截图失败，无法识别「聘用候选人」，中止公招")
+                onError?.invoke("截图失败，已中止公招")
+                return
             } else {
                 // OCR 没认出来 → 按固定槽位逐个处理（列表永远 4 个位）
                 logOcrSnapshot("未找到「聘用候选人」，改用第 $round 个固定槽位")
@@ -1216,6 +1293,10 @@ class DailyRoutine(
         val target: Pair<Int, Int>
         if (starts.isNotEmpty()) {
             target = starts.first()
+        } else if (captureFailed) {
+            log("❌ 截图失败，无法识别「开始招募干员」，中止公招")
+            onError?.invoke("截图失败，已中止公招")
+            return false
         } else {
             // OCR 没认出来 → 用与本次序号对应的固定槽位
             logOcrSnapshot("未找到「开始招募干员」，改用第 $index 个固定槽位")

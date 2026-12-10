@@ -229,7 +229,7 @@ object DeviceConfig {
     val NAV_RECRUIT = PctCoord(69.2f, 36.0f)
     
     /** 「公开招募」OCR 搜索区域（导航栏右半侧） */
-    val NAV_RECRUIT_OCR_AREA = PctRect(52f, 20f, 88f, 46f)
+    val NAV_RECRUIT_OCR_AREA = PctRect(60f, 20f, 75f, 46f)
     
     // ============ 公招 ============
     
