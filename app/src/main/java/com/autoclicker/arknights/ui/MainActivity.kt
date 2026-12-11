@@ -97,6 +97,8 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
         
         settingsManager = SettingsManager.getInstance(this)
+        // 启动时读一次方案，把原始数据状态写进日志（排查方案丢失用）
+        runCatching { settingsManager.getAllSchemes() }
         
         // 启动时把设置里的分辨率同步成真实屏幕值，避免导出的方案头写错分辨率
         run {

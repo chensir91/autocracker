@@ -102,13 +102,44 @@ class SettingsManager(context: Context) {
      * 获取所有保存的方案
      */
     fun getAllSchemes(): List<ClickScheme> {
-        val json = prefs.getString(KEY_SCHEMES, null) ?: return emptyList()
+        readFailed = false
+        val json = prefs.getString(KEY_SCHEMES, null)
+        if (json == null) {
+            debugLog("getAllSchemes: prefs 里没有 schemes 键")
+            return emptyList()
+        }
         return try {
             val type = object : TypeToken<List<ClickScheme>>() {}.type
-            gson.fromJson(json, type)
+            val list: List<ClickScheme>? = gson.fromJson(json, type)
+            debugLog("getAllSchemes: 原始长度=${json.length}, 解析出 ${list?.size ?: 0} 个")
+            list ?: emptyList()
         } catch (e: Exception) {
+            // 解析失败：标记出来，避免保存时用空列表覆盖旧数据
+            readFailed = true
+            debugLog("getAllSchemes 解析失败: ${e.javaClass.simpleName}: ${e.message}; 原始长度=${json.length}")
+            debugLog("原始数据前200字: ${json.take(200)}")
             emptyList()
         }
+    }
+    
+    /** 原始 JSON（诊断用，可能为空） */
+    fun rawSchemesJson(): String? = prefs.getString(KEY_SCHEMES, null)
+    
+    /** 最近一次读取是否解析失败 */
+    @Volatile
+    var readFailed = false
+        private set
+    
+    /** 把诊断信息写进手机日志，方便排查 */
+    private fun debugLog(msg: String) {
+        android.util.Log.d("SettingsManager", msg)
+        try {
+            val dir = java.io.File("/sdcard/Download/DSH-Go")
+            if (!dir.exists()) dir.mkdirs()
+            val f = java.io.File(dir, "autocracker-log.txt")
+            val ts = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+            f.appendText("[$ts] [存储] $msg\n")
+        } catch (_: Exception) {}
     }
     
     /**
@@ -116,6 +147,11 @@ class SettingsManager(context: Context) {
      */
     fun saveScheme(scheme: ClickScheme) {
         val schemes = getAllSchemes().toMutableList()
+        if (readFailed) {
+            // 读不出来就别写，否则会把旧方案全覆盖掉
+            debugLog("saveScheme 中止：旧数据解析失败，拒绝覆盖")
+            return
+        }
         // 如果已存在同名方案，替换它
         val existingIndex = schemes.indexOfFirst { it.name == scheme.name }
         if (existingIndex >= 0) {
