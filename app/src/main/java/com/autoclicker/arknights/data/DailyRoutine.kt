@@ -1238,12 +1238,18 @@ class DailyRoutine(
      * 最多等 5 秒，找不到就返回 false
      */
     private fun waitRecruitScreen(): Boolean {
-        val deadline = System.currentTimeMillis() + 5000
+        val deadline = System.currentTimeMillis() + 6000
         while (System.currentTimeMillis() < deadline && isRunning) {
             checkPaused()
-            if (checkOcrText("公开招募", DeviceConfig.RECRUIT_LIST_OCR_AREA) != null) return true
-            if (checkOcrText("开始招募干员", DeviceConfig.RECRUIT_LIST_OCR_AREA) != null) return true
-            if (checkOcrText("聘用候选人", DeviceConfig.RECRUIT_LIST_OCR_AREA) != null) return true
+            // 只认列表页独有的特征，避免顶部导航栏的「公开招募」误判
+            if (checkOcrText("聘用候选人", DeviceConfig.RECRUIT_SCREEN_OCR_AREA) != null) {
+                log("✅ 已确认在公招列表界面（找到「聘用候选人」）")
+                return true
+            }
+            if (checkOcrText("开始招募干员", DeviceConfig.RECRUIT_SCREEN_OCR_AREA) != null) {
+                log("✅ 已确认在公招列表界面（找到「开始招募干员」）")
+                return true
+            }
             delay(800)
         }
         return false

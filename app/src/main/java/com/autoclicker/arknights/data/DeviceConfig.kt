@@ -266,6 +266,10 @@ object DeviceConfig {
     /** 招募列表整体区域（OCR 找「聘用候选人」「开始招募干员」） */
     val RECRUIT_LIST_OCR_AREA = PctRect(0f, 12f, 100f, 100f)
     
+    /** 公招界面特征区域 —— 从 y30% 开始，排除顶部导航栏里的「公开招募」字样，
+     *  只认列表页才有的「聘用候选人 / 开始招募干员」 */
+    val RECRUIT_SCREEN_OCR_AREA = PctRect(0f, 30f, 100f, 100f)
+    
     /** 结算动画右上角 SKIP 按钮 */
     val RECRUIT_SKIP_BTN = PctCoord(97.2f, 6.2f)
     
