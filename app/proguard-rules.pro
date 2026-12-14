@@ -19,3 +19,8 @@
 # ---- 隐藏 API 反射（截图模块） ----
 -dontwarn android.view.SurfaceControl
 -dontwarn android.media.Image
+
+# Gson 泛型：保留 TypeToken 子类的泛型签名（否则 R8 会裁掉 type argument）
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken { *; }
+-keepattributes Signature

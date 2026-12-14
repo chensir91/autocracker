@@ -3,7 +3,6 @@ package com.autoclicker.arknights.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 
 /**
  * 设置管理器，负责保存和加载应用设置
@@ -109,10 +108,12 @@ class SettingsManager(context: Context) {
             return emptyList()
         }
         return try {
-            val type = object : TypeToken<List<ClickScheme>>() {}.type
-            val list: List<ClickScheme>? = gson.fromJson(json, type)
-            debugLog("getAllSchemes: 原始长度=${json.length}, 解析出 ${list?.size ?: 0} 个")
-            list ?: emptyList()
+            // 不用 TypeToken：匿名子类的泛型签名会被 R8 裁掉，导致
+            // "TypeToken must be created with a type argument"
+            val arr: Array<ClickScheme>? = gson.fromJson(json, Array<ClickScheme>::class.java)
+            val list = arr?.toList() ?: emptyList()
+            debugLog("getAllSchemes: 原始长度=${json.length}, 解析出 ${list.size} 个")
+            list
         } catch (e: Exception) {
             // 解析失败：标记出来，避免保存时用空列表覆盖旧数据
             readFailed = true
