@@ -69,6 +69,8 @@ internal fun FloatingWindowService.toggleRecording() {
         // 【优化5】录制时缩小悬浮窗为只显示停止按钮
         showRecordingMiniWindow()
     } else {
+        // 【v3.49】按停止键那一下和它前面的等待不要留在方案里
+        stripStopButtonTail()
         // 【优化5】停止录制时恢复正常悬浮窗
         hideRecordingMiniWindow()
         // 隐藏录制覆盖层
@@ -287,6 +289,7 @@ internal fun FloatingWindowService.showRecordingMiniWindow() {
         recordingMiniParams?.x = (recordingMiniParams?.x ?: 0) + dx.toInt()
         recordingMiniParams?.y = (recordingMiniParams?.y ?: 0) + dy.toInt()
         recordingMiniParams?.let { windowManager.updateViewLayout(view, it) }
+        updateRecordingIgnoreRect()
     }
     
     // 停止按钮点击事件
@@ -302,12 +305,65 @@ internal fun FloatingWindowService.showRecordingMiniWindow() {
     // 显示录制缩小视图
     try {
         windowManager.addView(view, recordingMiniParams)
+        view.post { updateRecordingIgnoreRect() }
     } catch (e: Exception) {
         Log.e(FloatingWindowService.TAG, "Error showing recording mini window", e)
     }
 }
 
+/** 把录制迷你窗（停止按钮）的屏幕范围告诉录制覆盖层，落在这里的触摸不记录 */
+internal fun FloatingWindowService.updateRecordingIgnoreRect() {
+    val view = recordingMiniView
+    val params = recordingMiniParams
+    val overlay = recordingOverlay
+    if (view == null || params == null || overlay == null) {
+        overlay?.ignoreScreenRect = null
+        return
+    }
+    overlay.ignoreScreenRect = android.graphics.RectF(
+        params.x.toFloat(),
+        params.y.toFloat(),
+        (params.x + view.width).toFloat(),
+        (params.y + view.height).toFloat()
+    )
+}
+
+/**
+ * 兜底清理：如果方案末尾还是录进了「停止按钮那一下」，把它和紧挨着的等待一起删掉。
+ * （正常情况已被忽略区域拦住，这里防止旧路径或者拖动后残留）
+ */
+internal fun FloatingWindowService.stripStopButtonTail() {
+    val rect = recordingOverlay?.ignoreScreenRect ?: return
+    var changed = false
+
+    // 末尾如果是等待先去掉
+    while (recordedPoints.isNotEmpty() && recordedPoints.last().type == OperationType.WAIT) {
+        recordedPoints.removeAt(recordedPoints.size - 1)
+        changed = true
+    }
+    // 末尾那一下如果落在停止按钮范围里，也去掉
+    val last = recordedPoints.lastOrNull()
+    if (last != null &&
+        (last.type == OperationType.CLICK || last.type == OperationType.LONG_PRESS) &&
+        rect.contains(last.x, last.y)) {
+        recordedPoints.removeAt(recordedPoints.size - 1)
+        changed = true
+        // 它前面紧挨的等待也一起去掉
+        while (recordedPoints.isNotEmpty() && recordedPoints.last().type == OperationType.WAIT) {
+            recordedPoints.removeAt(recordedPoints.size - 1)
+        }
+    }
+    if (changed) {
+        for (i in recordedPoints.indices) {
+            recordedPoints[i] = recordedPoints[i].copy(order = i + 1)
+        }
+        onPointsChanged?.invoke(recordedPoints.size)
+        syncOverlayPoints()
+    }
+}
+
 internal fun FloatingWindowService.hideRecordingMiniWindow() {
+    recordingOverlay?.ignoreScreenRect = null
     recordingMiniView?.let {
         try {
             windowManager.removeView(it)

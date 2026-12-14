@@ -174,6 +174,15 @@ class RecordingOverlayView(context: Context) : View(context) {
     var onUndoPoint: (() -> Unit)? = null
     var onFinishRecording: (() -> Unit)? = null
     var onPlaybackNeeded: ((x: Float, y: Float, type: OperationType, duration: Long, endX: Float, endY: Float) -> Unit)? = null
+
+    /**
+     * 录制时要忽略的屏幕区域（录制迷你窗/停止按钮的位置）。
+     * 落在这个区域里的触摸不记录、不回放，否则「按停止」那一下和它前面的等待会被录进点位。
+     */
+    @Volatile var ignoreScreenRect: RectF? = null
+
+    // 当前这次触摸是否落在忽略区域里
+    private var touchIgnored = false
     
     // 时间追踪变量（自动识别操作类型）
     private var touchDownTime = 0L  // 按下时间
@@ -366,6 +375,15 @@ class RecordingOverlayView(context: Context) : View(context) {
                 }
 
                 
+                // 落在录制迷你窗（停止按钮）上的触摸不记录、不回放
+                val ignoreRect = ignoreScreenRect
+                if (ignoreRect != null && ignoreRect.contains(rawX, rawY)) {
+                    touchIgnored = true
+                    instructionShown = false
+                    return true
+                }
+                touchIgnored = false
+
                 instructionShown = false
                 
                 // 记录按下时间和位置（用屏幕坐标）
@@ -385,6 +403,11 @@ class RecordingOverlayView(context: Context) : View(context) {
             }
             
             MotionEvent.ACTION_UP -> {
+                // 这次触摸落在忽略区域（比如停止按钮），整次手势都不记录
+                if (touchIgnored) {
+                    touchIgnored = false
+                    return true
+                }
 
                 
                 // 计算按压时长
@@ -484,6 +507,7 @@ class RecordingOverlayView(context: Context) : View(context) {
             }
             
             MotionEvent.ACTION_CANCEL -> {
+                touchIgnored = false
                 invalidate()
             }
         }

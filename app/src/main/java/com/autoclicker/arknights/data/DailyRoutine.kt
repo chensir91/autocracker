@@ -19,8 +19,8 @@ import com.autoclicker.arknights.util.ScreenshotHelper
  *
  * v3.13 完整流程:
  * 进游戏 → 清弹窗 → 基建(铃铛→可收获→会客室) → 线索交流→好友 →
- * 好友访问 → 小房子→公开招募 → 公招 → 箭头→信用商店 →
- * 信用商店 → 箭头→终端 → 刷1-7循环 → 小房子→首页→任务 → 领任务 → 结束
+ * 好友访问 → 小房子→公开招募 → 公招 → 信用商店(小房子→采购中心→信用交易所) →
+ * 刷1-7循环 → 小房子→首页→任务 → 领任务 → 结束
  */
 class DailyRoutine(
     private val service: AccessibilityService,
@@ -40,7 +40,6 @@ class DailyRoutine(
         private const val FRIEND_VISIT_TARGET = 11   // 每次固定访问 11 位
         private const val VISIT_LOAD_WAIT_MS = 5000L  // 点击后固定等 5s 让页面加载
         private const val MAX_RECRUIT_SLOTS = 4
-        private const val MAX_CREDIT_BUYS = 6
         private const val MAX_POPUP_CLOSES = 10
         private const val BATTLE_WAIT_SEC = 70       // 战斗开始后等待秒数
         private const val BATTLE_CHECK_INTERVAL = 5000L  // 检查战斗结束的间隔(ms)
@@ -56,8 +55,8 @@ class DailyRoutine(
         BASE_COLLECT,     // 基建收取（铃铛→可收获→会客室）
         CLUE_EXCHANGE,    // 线索交流（简化版，最后点好友进访问）
         FRIEND_VISIT,     // 好友访问（访问下位循环→小房子→公开招募）
-        RECRUIT,          // 公招（处理槽位→箭头回主界面→信用商店）
-        CREDIT_SHOP,      // 信用商店（购买→箭头回主界面→终端）
+        RECRUIT,          // 公招（处理槽位）
+        CREDIT_SHOP,      // 信用商店（小房子→采购中心→信用交易所→购买）
         BATTLE_1_7,       // 刷1-7（终端→主题曲→黑暗时代下→1-7循环→小房子→首页）
         MISSION,          // 领任务（日常×2→周常×2→箭头返回）
         DONE              // 完成
@@ -1204,13 +1203,9 @@ class DailyRoutine(
         doRecruit()
         if (!isRunning) return DailyState.DONE
 
-        // 返回主界面 → 采购中心
-        log("点箭头回主界面")
-        click(DeviceConfig.NAV_BACK)
-        delay(1500)
-        log("点采购中心")
-        click(DeviceConfig.MAIN_SHOP)
-        delay(2000)
+        // 不再自己点返回/采购中心：交给信用商店模块从公招页导航过去
+        // （v3.49 起 handleCreditShop 从公招列表页起跑）
+        log("公招完成，进入信用商店（由下一个模块点击小房子）")
 
         return DailyState.CREDIT_SHOP
     }
@@ -1343,62 +1338,298 @@ class DailyRoutine(
     }
 
     /**
-     * ⑧ 信用商店 — 收信用→购买物品→箭头回主界面→点终端
-     * → 下一状态: BATTLE_1_7
+     * ⑧ 信用商店 — v3.49 按真机录制重做
+     *
+     * 起点：公招列表页
+     * 小房子 → 采购中心 → 信用交易所 → 收取信用
+     * → 上排 5 格从右到左全买（信用够，不看价格）
+     * → 下排 5 格从左到右：商品价 ≤ 信用才买，不够就结束
+     *
+     * 跑完直接结束（目前只做单模块测试，不接刷 1-7）
      */
     private fun handleCreditShop(): DailyState {
         log("=== 信用商店 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.CREDIT_SHOP))
-        
-        // 搜索"收取信用"橙色按钮
-        val collectFound = checkColorInArea(DeviceConfig.CREDIT_COLLECT_AREA, DeviceConfig.COLOR_CREDIT_COLLECT)
-        if (collectFound != null) {
-            log("✅ 找到收取信用按钮 → 点击")
-            clickAbs(collectFound.first, collectFound.second)
-            delay(1500)
-        } else {
-            log("⚠️ 未找到收取信用按钮，可能已收取")
+
+        if (!enterCreditShop()) {
+            if (isRunning) onError?.invoke("未进入信用交易所，请先站在公开招募列表页")
+            return DailyState.DONE
         }
-        
-        // 购买物品（上排4个 + 下排2个）
-        var buyCount = 0
-        val allItems = DeviceConfig.CREDIT_ITEMS + DeviceConfig.CREDIT_ITEMS_ROW2
-        
-        for (itemCoord in allItems) {
+        if (!isRunning) return DailyState.DONE
+
+        collectCredit()
+        if (!isRunning) return DailyState.DONE
+
+        var bought = 0
+
+        // 上排 5 格：从右到左全买（用户确认信用够买完上排，不看价格）
+        for (col in 4 downTo 0) {
             if (!isRunning) return DailyState.DONE
             checkPaused()
-            if (buyCount >= MAX_CREDIT_BUYS) break
-            
-            click(itemCoord)
-            delay(800)
-            
-            val buyFound = checkColorInArea(DeviceConfig.CREDIT_BUY_AREA, DeviceConfig.COLOR_CREDIT_BUY)
-            if (buyFound != null) {
-                log("✅ 购买确认 → 点击")
-                clickAbs(buyFound.first, buyFound.second)
-                buyCount++
-                delay(1000)
-            } else {
-                log("⚠️ 未找到购买确认，可能已售罄")
-                // 关闭可能的弹窗
-                click(DeviceConfig.NAV_BACK)
-                delay(500)
+            when (buyCard(1, col, null)) {
+                BuyResult.BOUGHT -> bought++
+                BuyResult.SOLD_OUT -> log("⚠️ 上排第 ${col + 1} 格已售罄，跳过")
+                BuyResult.TOO_EXPENSIVE -> log("⚠️ 上排第 ${col + 1} 格信用不够，跳过")
+                BuyResult.NO_DIALOG -> log("⚠️ 上排第 ${col + 1} 格没弹出详情，跳过")
+                BuyResult.FAILED -> log("⚠️ 上排第 ${col + 1} 格未确认买到")
             }
         }
-        
-        log("✅ 信用商店完成，购买 $buyCount 件物品")
-        
-        // 点左上角箭头回主界面
-        log("点箭头回主界面")
-        click(DeviceConfig.NAV_BACK)
+
+        // 下排 5 格：从左到右，价格 ≤ 信用才买，不够就结束
+        for (col in 0..4) {
+            if (!isRunning) return DailyState.DONE
+            checkPaused()
+
+            val credit = readCreditAmount()
+            if (credit == null) {
+                log("⚠️ 信用数读不出来，跳过卡片预检，改由弹窗售价判断")
+            } else {
+                val cardPrice = readCardPrice(2, col)
+                if (cardPrice != null) {
+                    log("下排第 ${col + 1} 格：价格 $cardPrice，信用 $credit")
+                    if (cardPrice > credit) {
+                        log("💤 信用不够（$credit < $cardPrice），结束信用商店")
+                        break
+                    }
+                }
+            }
+
+            when (buyCard(2, col, credit)) {
+                BuyResult.BOUGHT -> bought++
+                BuyResult.SOLD_OUT -> log("⚠️ 下排第 ${col + 1} 格已售罄，跳过")
+                BuyResult.TOO_EXPENSIVE -> {
+                    log("💤 信用不够（弹窗售价超了），结束信用商店")
+                    break
+                }
+                BuyResult.NO_DIALOG -> log("⚠️ 下排第 ${col + 1} 格没弹出详情，跳过")
+                BuyResult.FAILED -> log("⚠️ 下排第 ${col + 1} 格未确认买到")
+            }
+        }
+
+        log("✅ 信用商店完成，共买 $bought 件物品")
+        return DailyState.DONE
+    }
+
+    /** 单格购买结果 */
+    private enum class BuyResult { BOUGHT, SOLD_OUT, TOO_EXPENSIVE, NO_DIALOG, FAILED }
+
+    /**
+     * 从公招页进信用交易所：小房子 → 采购中心 → 信用交易所
+     * @return 是否成功到达信用交易所
+     */
+    private fun enterCreditShop(): Boolean {
+        log("点公招页小房子打开导航栏")
+        click(DeviceConfig.CREDIT_HOME_BTN)
+        delay(1800)
+
+        val shop = waitForOcrText("采购中心", DeviceConfig.CREDIT_NAV_OCR_AREA, timeoutMs = 5000, intervalMs = 400)
+        if (shop != null) {
+            clickAbs(shop.first, shop.second)
+        } else {
+            log("⚠️ 未识别到「采购中心」→ 固定坐标兜底")
+            click(DeviceConfig.CREDIT_NAV_SHOP)
+        }
+        delay(1600)
+
+        val tab = waitForOcrText("信用交易所", DeviceConfig.CREDIT_TAB_OCR_AREA, timeoutMs = 5000, intervalMs = 400)
+        if (tab != null) {
+            clickAbs(tab.first, tab.second)
+        } else {
+            log("⚠️ 未识别到「信用交易所」→ 固定坐标兜底")
+            click(DeviceConfig.CREDIT_TAB)
+        }
         delay(1500)
-        
-        // 点右上角终端
-        log("点终端进1-7")
-        click(DeviceConfig.MAIN_TERMINAL)
-        delay(2000)
-        
-        return DailyState.BATTLE_1_7
+
+        if (!waitCreditShopScreen()) {
+            log("❌ 未检测到信用交易所界面，已中止")
+            return false
+        }
+        return true
+    }
+
+    /** 等信用交易所界面出现（右下角「库存更新倒计时」或左下角「干员解锁进度」） */
+    private fun waitCreditShopScreen(timeoutMs: Long = 8000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline && isRunning) {
+            checkPaused()
+            if (checkOcrText("库存更新倒计时", DeviceConfig.CREDIT_SCREEN_OCR_AREA) != null ||
+                checkOcrText("干员解锁进度", DeviceConfig.CREDIT_SCREEN_OCR_AREA_LEFT) != null) {
+                return true
+            }
+            delay(400)
+        }
+        return false
+    }
+
+    /** 点「收取信用」，再点掉「获得信用」弹窗 */
+    private fun collectCredit() {
+        val btn = checkOcrText("收取信用", DeviceConfig.CREDIT_COLLECT_OCR_AREA)
+        if (btn != null) {
+            log("✅ 找到「收取信用」→ 点击")
+            clickAbs(btn.first, btn.second)
+        } else {
+            log("⚠️ 未识别到「收取信用」→ 固定坐标兜底")
+            click(DeviceConfig.CREDIT_COLLECT_BTN)
+        }
+        delay(1800)
+
+        if (waitAndDismissObtainPopup(3000)) {
+            log("✅ 已点掉获得信用弹窗")
+        } else {
+            log("⚠️ 未见获得信用弹窗（可能没有可收取的信用）")
+        }
+    }
+
+    /**
+     * 买一格商品：点卡片 → 等详情弹窗 →（按需看售价）→ 点「购买物品」→ 点掉获得物资弹窗
+     * @param row 1=上排 2=下排
+     * @param limitCredit 当前信用；不为 null 时弹窗售价 > 信用就关弹窗返回 TOO_EXPENSIVE
+     */
+    private fun buyCard(row: Int, col: Int, limitCredit: Int?): BuyResult {
+        val card = if (row == 1) DeviceConfig.CREDIT_CARD_ROW1[col] else DeviceConfig.CREDIT_CARD_ROW2[col]
+        log("点第 $row 排第 ${col + 1} 格")
+        click(card)
+        delay(700)
+
+        // 等详情弹窗：OCR 到「售价」才算弹出来
+        val priceHit = waitForOcrText("售价", DeviceConfig.CREDIT_DIALOG_PRICE_AREA, timeoutMs = 2500, intervalMs = 300)
+        if (priceHit == null) {
+            log("⚠️ 没弹出商品详情（可能已售罄）")
+            return BuyResult.NO_DIALOG
+        }
+
+        if (limitCredit != null) {
+            val price = readDialogPrice()
+            if (price == null) {
+                log("⚠️ 弹窗售价读不出来，继续尝试购买")
+            } else if (price > limitCredit) {
+                log("💤 售价 $price > 信用 $limitCredit，不买")
+                pressBack()
+                delay(400)
+                return BuyResult.TOO_EXPENSIVE
+            } else {
+                log("售价 $price ≤ 信用 $limitCredit，买")
+            }
+        }
+
+        // 购买按钮：橙色校验（售罄时按钮变灰），OCR 定位点击
+        val buyEnabled = checkColorInArea(DeviceConfig.CREDIT_BUY_AREA, DeviceConfig.COLOR_CREDIT_BUY) != null
+        if (!buyEnabled) {
+            log("⚠️ 购买按钮不是橙色（已售罄/不可买）")
+            pressBack()
+            delay(400)
+            return BuyResult.SOLD_OUT
+        }
+        val buyBtn = checkOcrText("购买物品", DeviceConfig.CREDIT_BUY_AREA)
+        if (buyBtn != null) {
+            clickAbs(buyBtn.first, buyBtn.second)
+        } else {
+            log("⚠️ 未识别到「购买物品」→ 固定坐标兜底")
+            click(DeviceConfig.CREDIT_BUY_BTN)
+        }
+        delay(1200)
+
+        if (waitAndDismissObtainPopup(3000)) {
+            log("✅ 购买成功")
+            return BuyResult.BOUGHT
+        }
+        log("⚠️ 未见「获得物资」弹窗（可能信用不足）")
+        return BuyResult.FAILED
+    }
+
+    /** 等「获得物资/获得信用」弹窗出现，出现了就点底部打勾 */
+    private fun waitAndDismissObtainPopup(timeoutMs: Long = 3000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline && isRunning) {
+            checkPaused()
+            val bmp = screenshot()
+            if (bmp != null) {
+                val absArea = screenToBmpRect(DeviceConfig.CREDIT_OBTAIN_TITLE_AREA, bmp)
+                val hit = OcrHelper.recognizeText(bmp).any {
+                    absArea.contains(it.boundingBox.centerX(), it.boundingBox.centerY()) &&
+                        (ocrMatch(it.text, "获得物资") || ocrMatch(it.text, "获得信用"))
+                }
+                bmp.recycle()
+                if (hit) {
+                    click(DeviceConfig.CREDIT_OBTAIN_OK)
+                    delay(700)
+                    return true
+                }
+            }
+            delay(300)
+        }
+        return false
+    }
+
+    /** 系统返回键（关商品详情弹窗用） */
+    private fun pressBack() {
+        try {
+            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            log("🔙 返回键关闭弹窗")
+        } catch (e: Exception) {
+            log("⚠️ 返回键失败: ${e.message}")
+        }
+    }
+
+    /** 读右上角信用数（499/300 → 499） */
+    private fun readCreditAmount(): Int? {
+        for ((text, _, _) in ocrBlocksIn(DeviceConfig.CREDIT_AMOUNT_AREA)) {
+            val n = firstNumber(text)
+            if (n != null) return n
+        }
+        return null
+    }
+
+    /**
+     * 读卡片下方价格条。
+     * 打折商品是「划线原价 + 现价」两个数字（如 160 40），OCR 容易粘成 "16040"。
+     * 单块且超过 3 位、或读不出数字 → 返回 null，交给弹窗「售价」判定。
+     */
+    private fun readCardPrice(row: Int, col: Int): Int? {
+        val area = if (row == 1) DeviceConfig.CREDIT_PRICE_ROW1[col] else DeviceConfig.CREDIT_PRICE_ROW2[col]
+        val blocks = ocrBlocksIn(area).filter { firstNumber(it.first) != null }
+        if (blocks.isEmpty()) return null
+        // 多块时最右边那块是现价
+        val target = if (blocks.size == 1) blocks[0] else blocks.maxByOrNull { it.second } ?: return null
+        val digits = target.first.filter { it in '0'..'9' }
+        return if (digits.length in 1..3) digits.toIntOrNull() else null
+    }
+
+    /** 读详情弹窗里的「售价」数字 */
+    private fun readDialogPrice(): Int? {
+        for ((text, _, _) in ocrBlocksIn(DeviceConfig.CREDIT_DIALOG_PRICE_AREA)) {
+            val n = firstNumber(text)
+            if (n != null) return n
+        }
+        return null
+    }
+
+    /** 取字符串里第一段连续数字 */
+    private fun firstNumber(s: String): Int? {
+        val sb = StringBuilder()
+        for (c in s) {
+            if (c in '0'..'9') {
+                sb.append(c)
+            } else if (sb.isNotEmpty()) {
+                break
+            }
+        }
+        return sb.toString().toIntOrNull()
+    }
+
+    /** 识别区域内的文字块，返回 (文本, 屏幕中心 x, 屏幕中心 y)，按 x 从左到右排序 */
+    private fun ocrBlocksIn(area: DeviceConfig.PctRect): List<Triple<String, Int, Int>> {
+        val bmp = screenshot() ?: return emptyList()
+        val absArea = screenToBmpRect(area, bmp)
+        val blocks = OcrHelper.recognizeText(bmp)
+            .filter { absArea.contains(it.boundingBox.centerX(), it.boundingBox.centerY()) }
+            .map {
+                val (sx, sy) = bmpToScreen(it.boundingBox.centerX(), it.boundingBox.centerY(), bmp)
+                Triple(it.text, sx, sy)
+            }
+            .sortedBy { it.second }
+        bmp.recycle()
+        return blocks
     }
     
     /**

@@ -322,30 +322,89 @@ object DeviceConfig {
     /** 公招SKIP动画按钮 ⚠️需验证 */
     val RECRUIT_SKIP = PctCoord(50f, 90f)
     
-    // ============ 信用交易所 ============
-    
-    /** 收取信用搜索区域 (右上角) */
-    val CREDIT_COLLECT_AREA = PctRect(85f, 1f, 95f, 8f)
-    
-    /** 信用确认购买 ✅✅✅跨设备极稳 ⚠️与公招9h确认重叠 */
-    val CREDIT_BUY_CONFIRM = PctCoord(70.4f, 80.1f)
-    
-    /** 信用商品位置（上排4个） */
-    val CREDIT_ITEMS = listOf(
-        PctCoord(22f, 30f),
-        PctCoord(42f, 30f),
-        PctCoord(62f, 30f),
-        PctCoord(82f, 30f)
+    // ============ 信用交易所 (v3.49 按真机录制重做) ============
+    // 流程: 公招页小房子 → 导航栏「采购中心」→「信用交易所」tab → 收信用
+    //      → 上排 5 格从右到左全买 → 下排 5 格从左到右(价格≤信用才买，不够结束)
+    // 坐标来自 2400×1080 真机录制，均为百分比
+
+    /** 公招页顶栏小房子（点开导航栏）✅录制 */
+    val CREDIT_HOME_BTN = PctCoord(17.3f, 4.6f)
+
+    /** 导航栏「采购中心」✅录制 */
+    val CREDIT_NAV_SHOP = PctCoord(84.4f, 38.3f)
+
+    /** 导航栏「采购中心」OCR 区域 */
+    val CREDIT_NAV_OCR_AREA = PctRect(65f, 15f, 100f, 45f)
+
+    /** 采购中心页「信用交易所」tab ✅录制 */
+    val CREDIT_TAB = PctCoord(83.1f, 13.2f)
+
+    /** 采购中心页顶部 tab 栏 OCR 区域 */
+    val CREDIT_TAB_OCR_AREA = PctRect(70f, 8f, 92f, 22f)
+
+    /** 「收取信用」按钮 OCR 区域 */
+    val CREDIT_COLLECT_OCR_AREA = PctRect(75f, 1f, 90f, 10f)
+
+    /** 「收取信用」固定坐标兜底 */
+    val CREDIT_COLLECT_BTN = PctCoord(83.6f, 5.5f)
+
+    /** 右上角信用数字（499/300） */
+    val CREDIT_AMOUNT_AREA = PctRect(90f, 2f, 98f, 8.5f)
+
+    /** 信用交易所页特征：右下角「库存更新倒计时」/ 左下角「干员解锁进度」 */
+    val CREDIT_SCREEN_OCR_AREA = PctRect(45f, 86f, 100f, 100f)
+    val CREDIT_SCREEN_OCR_AREA_LEFT = PctRect(0f, 86f, 25f, 100f)
+
+    /** 商品卡片点击位置：上排 5 个（左→右），点卡片中心 */
+    val CREDIT_CARD_ROW1 = listOf(
+        PctCoord(8.45f, 36f),
+        PctCoord(24.25f, 36f),
+        PctCoord(40.05f, 36f),
+        PctCoord(55.85f, 36f),
+        PctCoord(71.70f, 36f)
     )
-    
-    /** 信用商品位置（下排2个） */
-    val CREDIT_ITEMS_ROW2 = listOf(
-        PctCoord(22f, 55f),
-        PctCoord(42f, 55f)
+
+    /** 商品卡片点击位置：下排 5 个（左→右） */
+    val CREDIT_CARD_ROW2 = listOf(
+        PctCoord(8.45f, 71.5f),
+        PctCoord(24.25f, 71.5f),
+        PctCoord(40.05f, 71.5f),
+        PctCoord(55.85f, 71.5f),
+        PctCoord(71.70f, 71.5f)
     )
-    
-    /** 购买确认搜索区域 */
-    val CREDIT_BUY_AREA = PctRect(60f, 70f, 85f, 90f)
+
+    /** 商品卡片价格条区域：上排 5 个（左→右） */
+    val CREDIT_PRICE_ROW1 = listOf(
+        PctRect(1.5f, 47.5f, 15.4f, 52.2f),
+        PctRect(17.3f, 47.5f, 31.2f, 52.2f),
+        PctRect(33.1f, 47.5f, 47.0f, 52.2f),
+        PctRect(48.9f, 47.5f, 62.8f, 52.2f),
+        PctRect(64.7f, 47.5f, 78.7f, 52.2f)
+    )
+
+    /** 商品卡片价格条区域：下排 5 个（左→右） */
+    val CREDIT_PRICE_ROW2 = listOf(
+        PctRect(1.5f, 83.0f, 15.4f, 88.3f),
+        PctRect(17.3f, 83.0f, 31.2f, 88.3f),
+        PctRect(33.1f, 83.0f, 47.0f, 88.3f),
+        PctRect(48.9f, 83.0f, 62.8f, 88.3f),
+        PctRect(64.7f, 83.0f, 78.7f, 88.3f)
+    )
+
+    /** 商品详情弹窗「售价 xx」区域（不含上方划线原价） */
+    val CREDIT_DIALOG_PRICE_AREA = PctRect(55f, 26f, 80f, 36f)
+
+    /** 商品详情弹窗「购买物品」按钮搜索区域 */
+    val CREDIT_BUY_AREA = PctRect(58f, 75f, 77f, 86f)
+
+    /** 商品详情弹窗「购买物品」按钮点击坐标（OCR 失败兜底） */
+    val CREDIT_BUY_BTN = PctCoord(67.4f, 80.5f)
+
+    /** 「获得物资 / 获得信用」弹窗标题区域 */
+    val CREDIT_OBTAIN_TITLE_AREA = PctRect(20f, 10f, 80f, 40f)
+
+    /** 「获得物资 / 获得信用」弹窗底部打勾 ✅录制 */
+    val CREDIT_OBTAIN_OK = PctCoord(50f, 89.5f)
     
     // ============ 终端→1-7 ============
     
@@ -450,10 +509,7 @@ object DeviceConfig {
     
     // ---- 信用商店 ----
     
-    /** 收取信用橙色按钮: R>180, G<130, B<50 */
-    val COLOR_CREDIT_COLLECT = ColorRule("收取信用橙", { it > 180 }, { it < 130 }, { it < 50 })
-    
-    /** 购买物品橙色按钮: R>200, G 80-140, B<50 */
+    /** 购买物品橙色按钮: R>200, G 80-140, B<50（售罄时按钮变灰，用这条判断可不可买） */
     val COLOR_CREDIT_BUY = ColorRule("购买物品橙", { it > 200 }, { it in 80..140 }, { it < 50 })
     
     // ---- 战斗 ----
