@@ -20,7 +20,7 @@ import com.autoclicker.arknights.util.ScreenshotHelper
  * v3.13 完整流程:
  * 进游戏 → 清弹窗 → 基建(铃铛→可收获→会客室) → 线索交流→好友 →
  * 好友访问 → 小房子→公开招募 → 公招 → 信用商店(小房子→采购中心→信用交易所) →
- * 刷1-7循环 → 小房子→首页→任务 → 领任务 → 结束
+ * 刷1-7(代理指挥×10) → 小房子→首页→任务 → 领任务 → 结束
  */
 class DailyRoutine(
     private val service: AccessibilityService,
@@ -41,9 +41,6 @@ class DailyRoutine(
         private const val VISIT_LOAD_WAIT_MS = 5000L  // 点击后固定等 5s 让页面加载
         private const val MAX_RECRUIT_SLOTS = 4
         private const val MAX_POPUP_CLOSES = 10
-        private const val BATTLE_WAIT_SEC = 70       // 战斗开始后等待秒数
-        private const val BATTLE_CHECK_INTERVAL = 5000L  // 检查战斗结束的间隔(ms)
-        private const val DEFAULT_BATTLE_COUNT = 1    // 默认刷1-7次数
     }
     
     // ============ 状态定义 ============
@@ -101,9 +98,6 @@ class DailyRoutine(
     
     /** 最近一次截图是否失败（失败时禁止用固定坐标盲点） */
     @Volatile private var captureFailed = false
-    
-    /** 刷1-7次数（可外部设置） */
-    @Volatile var battleCount: Int = DEFAULT_BATTLE_COUNT
     
     private var runnerThread: Thread? = null
     
@@ -777,6 +771,12 @@ class DailyRoutine(
         onAction?.invoke(TestAction.StateChanged(DailyState.CLEAR_POPUPS))
         
         delay(2000) // 等弹窗完全加载
+
+        // v3.50: 右上角资源栏（龙门币/合成玉/源石）有数字 = 已在主界面，不再清弹窗
+        if (checkMainResourceNumbers()) {
+            log("✅ 检测到右上角资源栏数字 → 已在主界面，停止清弹窗")
+            return DailyState.BASE_COLLECT
+        }
         
         // Step 1: OCR等待"今日配给"弹窗出现 → 点击确认按钮领取
         // 没识别到就一直等，不跳下一步（进游戏后必有此弹窗）
@@ -800,6 +800,12 @@ class DailyRoutine(
         while (isRunning && popupRound < 8) {
             popupRound++
             checkPaused()
+
+            // v3.50: 右上角资源栏有数字 = 已在主界面，直接停止清弹窗
+            if (checkMainResourceNumbers()) {
+                log("✅ 第${popupRound}轮检测到资源栏数字 → 已在主界面，停止清弹窗")
+                return DailyState.BASE_COLLECT
+            }
             
             // 先检查右下角是否有"基建"文字 → 有=已在主界面，直接进基建
             val baseText = checkOcrText("基建", DeviceConfig.MAIN_BASE_SEARCH_AREA)
@@ -1176,16 +1182,7 @@ class DailyRoutine(
 
     /** 从导航栏进入公开招募 */
     private fun openRecruitFromNav() {
-        val recruit = waitForOcrText(
-            "公开招募", DeviceConfig.NAV_RECRUIT_OCR_AREA, timeoutMs = 8000, intervalMs = 500
-        )
-        if (recruit != null) {
-            log("✅ OCR找到「公开招募」→ 点击 (${recruit.first}, ${recruit.second})")
-            clickAbs(recruit.first, recruit.second)
-        } else {
-            log("⚠️ 未识别到「公开招募」→ 固定坐标兜底")
-            click(DeviceConfig.NAV_RECRUIT)
-        }
+        clickOcrItem("公开招募", DeviceConfig.NAV_RECRUIT_OCR_AREA, DeviceConfig.NAV_RECRUIT, timeoutMs = 8000)
         delay(2000)
     }
 
@@ -1422,22 +1419,10 @@ class DailyRoutine(
         click(DeviceConfig.CREDIT_HOME_BTN)
         delay(1800)
 
-        val shop = waitForOcrText("采购中心", DeviceConfig.CREDIT_NAV_OCR_AREA, timeoutMs = 5000, intervalMs = 400)
-        if (shop != null) {
-            clickAbs(shop.first, shop.second)
-        } else {
-            log("⚠️ 未识别到「采购中心」→ 固定坐标兜底")
-            click(DeviceConfig.CREDIT_NAV_SHOP)
-        }
+        clickOcrItem("采购中心", DeviceConfig.CREDIT_NAV_OCR_AREA, DeviceConfig.CREDIT_NAV_SHOP, timeoutMs = 5000)
         delay(1600)
 
-        val tab = waitForOcrText("信用交易所", DeviceConfig.CREDIT_TAB_OCR_AREA, timeoutMs = 5000, intervalMs = 400)
-        if (tab != null) {
-            clickAbs(tab.first, tab.second)
-        } else {
-            log("⚠️ 未识别到「信用交易所」→ 固定坐标兜底")
-            click(DeviceConfig.CREDIT_TAB)
-        }
+        clickOcrItem("信用交易所", DeviceConfig.CREDIT_TAB_OCR_AREA, DeviceConfig.CREDIT_TAB, timeoutMs = 5000)
         delay(1500)
 
         if (!waitCreditShopScreen()) {
@@ -1631,124 +1616,196 @@ class DailyRoutine(
         bmp.recycle()
         return blocks
     }
+
+    /**
+     * 裁图后只识别指定区域里的文字。
+     * 解决「整行导航栏被认成一个块」导致点击中心歪到隔壁（通病）。
+     * 返回 (文本, 屏幕中心 x, 屏幕中心 y)，按 x 从左到右排序。
+     */
+    private fun ocrBlocksCropped(area: DeviceConfig.PctRect): List<Triple<String, Int, Int>> {
+        val bmp = screenshot() ?: return emptyList()
+        val abs = screenToBmpRect(area, bmp)
+        val left = abs.left.coerceAtLeast(0)
+        val top = abs.top.coerceAtLeast(0)
+        val right = abs.right.coerceAtMost(bmp.width)
+        val bottom = abs.bottom.coerceAtMost(bmp.height)
+        if (right - left <= 4 || bottom - top <= 4) {
+            bmp.recycle()
+            return emptyList()
+        }
+        val crop = Bitmap.createBitmap(bmp, left, top, right - left, bottom - top)
+        val blocks = OcrHelper.recognizeText(crop)
+            .map {
+                val (sx, sy) = bmpToScreen(it.boundingBox.centerX() + left, it.boundingBox.centerY() + top, bmp)
+                Triple(it.text, sx, sy)
+            }
+            .sortedBy { it.second }
+        crop.recycle()
+        bmp.recycle()
+        return blocks
+    }
+
+    /**
+     * 点 OCR 目标：裁图识别 + 连续两帧位置一致才点（避开导航栏展开动画），
+     * 超时则用录制验证过的固定点兜底。
+     */
+    private fun clickOcrItem(
+        label: String,
+        area: DeviceConfig.PctRect,
+        fallback: DeviceConfig.PctCoord,
+        timeoutMs: Long = 4000
+    ): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var last: Triple<String, Int, Int>? = null
+        while (System.currentTimeMillis() < deadline && isRunning) {
+            checkPaused()
+            val hit = ocrBlocksCropped(area).firstOrNull { ocrMatch(it.first, label) }
+            if (hit != null) {
+                if (last != null &&
+                    kotlin.math.abs(last.second - hit.second) <= 20 &&
+                    kotlin.math.abs(last.third - hit.third) <= 20) {
+                    log("✅ 识别到「$label」→ 点击 (${hit.second}, ${hit.third})")
+                    clickAbs(hit.second, hit.third)
+                    return true
+                }
+                last = hit
+            } else {
+                last = null
+            }
+            delay(300)
+        }
+        log("⚠️ 未识别到「$label」→ 固定坐标兜底")
+        click(fallback)
+        return false
+    }
+
+    /** 主界面右上角资源栏（龙门币/合成玉/源石）是否出现数字 */
+    private fun checkMainResourceNumbers(): Boolean {
+        return ocrBlocksIn(DeviceConfig.MAIN_RESOURCE_AREA).any { block ->
+            block.first.any { it in '0'..'9' }
+        }
+    }
     
     /**
-     * ⑨ 刷1-7 — 终端→主题曲→黑暗时代下→前往章节→[循环]→小房子→首页
-     * 循环: 点1-7→开始行动蓝→开始行动橙→等70s→每5s检查行动结束→点继续→回到地图
-     * → 下一状态: MISSION
+     * ⑨ 刷1-7 — v3.50 按真机录制重做（代理指挥 ×10，游戏自己打）
+     *
+     * 起点：信用商店页
+     * 小房子 → 导航栏终端 → 主题曲 → 黑暗时代下 → 前往章节 → 1-7
+     * → 开始行动(蓝) → 编队页开始行动(橙) → 等「行动结束」
+     * → 点右方继续 → 等回地图 → 小房子 → 导航栏首页 → 主界面 → DONE
      */
     private fun handleBattle17(): DailyState {
         log("=== 刷1-7 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.BATTLE_1_7))
-        
-        // 终端界面：点击左下角第二个按钮（主题曲tab）
-        log("点击主题曲tab")
+
+        // 1) 信用商店页 → 小房子 → 导航栏 → 终端
+        log("点小房子打开导航栏")
+        click(DeviceConfig.CREDIT_HOME_BTN)
+        delay(1800)
+        clickOcrItem("终端", DeviceConfig.BATTLE_NAV_TERMINAL_OCR_AREA, DeviceConfig.BATTLE_NAV_TERMINAL)
+        delay(2500)
+
+        // 2) 终端首页 → 底部主题曲 tab
+        log("点主题曲tab")
         click(DeviceConfig.TERM_THEME_TAB)
         delay(2000)
-        
-        // 点击偏右的"黑暗时代下"卡片
-        log("点击黑暗时代下")
+
+        // 3) 主题曲列表 → 黑暗时代下
+        log("点黑暗时代下")
         click(DeviceConfig.DARK_AGE_BELOW)
         delay(2000)
-        
-        // 点击右下角"前往章节"
-        log("点击前往章节")
+
+        // 4) 章节页 → 前往章节
+        log("点前往章节")
         click(DeviceConfig.GO_TO_CHAPTER)
         delay(2000)
-        
-        // ===== 刷1-7循环 =====
-        for (battle in 1..battleCount) {
-            if (!isRunning) return DailyState.DONE
-            checkPaused()
-            
-            log("--- 刷1-7 第 $battle/$battleCount 次 ---")
-            
-            // 点屏幕正中1-7关卡节点
-            click(DeviceConfig.STAGE_1_7)
-            delay(1500)
-            
-            // 点右下角"开始行动"蓝按钮
-            val startBlue = waitForColorInArea(
-                DeviceConfig.BATTLE_START_BLUE_AREA,
-                DeviceConfig.COLOR_BATTLE_START_BLUE,
-                timeoutMs = 10000
-            )
-            if (startBlue != null) {
-                log("✅ 找到开始行动(蓝) → 点击")
-                clickAbs(startBlue.first, startBlue.second)
-            } else {
-                log("⚠️ 未找到开始行动蓝，尝试固定位置")
-                click(DeviceConfig.BATTLE_START_BLUE_AREA.let {
-                    DeviceConfig.PctCoord((it.leftPct + it.rightPct) / 2, (it.topPct + it.bottomPct) / 2)
-                })
-            }
-            delay(2000)
-            
-            // 点中偏右下"开始行动"橙按钮（编队界面）
-            val startOrange = waitForColorInArea(
-                DeviceConfig.BATTLE_START_ORANGE_AREA,
-                DeviceConfig.COLOR_BATTLE_START_ORANGE,
-                timeoutMs = 10000
-            )
-            if (startOrange != null) {
-                log("✅ 找到开始行动(橙) → 点击")
-                clickAbs(startOrange.first, startOrange.second)
-            } else {
-                log("⚠️ 未找到开始行动橙，尝试固定位置")
-                click(DeviceConfig.BATTLE_START_ORANGE_AREA.let {
-                    DeviceConfig.PctCoord((it.leftPct + it.rightPct) / 2, (it.topPct + it.bottomPct) / 2)
-                })
-            }
-            delay(2000)
-            
-            // 等待战斗开始后等70秒
-            log("等待战斗进行 ${BATTLE_WAIT_SEC}s...")
-            delay(BATTLE_WAIT_SEC * 1000L)
-            
-            // 每隔5s识别左上方"行动结束"白字
-            var battleEnded = false
-            val battleTimeout = 300000L // 最长等5分钟
-            val battleStart = System.currentTimeMillis()
-            
-            while (System.currentTimeMillis() - battleStart < battleTimeout && isRunning) {
-                checkPaused()
-                val endFound = checkColorInArea(DeviceConfig.BATTLE_END_AREA, DeviceConfig.COLOR_BATTLE_END_WHITE)
-                if (endFound != null) {
-                    log("✅ 检测到行动结束")
-                    battleEnded = true
-                    break
-                }
-                delay(BATTLE_CHECK_INTERVAL)
-            }
-            
-            if (battleEnded) {
-                delay(1000)
-                // 点屏幕正中继续
-                click(DeviceConfig.BATTLE_CONTINUE)
-                delay(2000)
-            } else {
-                log("⚠️ 等待战斗结算超时，尝试继续")
-                click(DeviceConfig.BATTLE_CONTINUE)
-                delay(2000)
-            }
-            
-            // 回到关卡地图，准备下一次
-            if (battle < battleCount) {
-                delay(1000)
-            }
+
+        // 5) 关卡地图 → 1-7
+        log("点1-7关卡")
+        click(DeviceConfig.STAGE_1_7)
+        delay(1500)
+
+        // 6) 关卡详情 → 开始行动（蓝）
+        if (!isRunning) return DailyState.DONE
+        checkPaused()
+        val startBlue = checkOcrText("开始行动", DeviceConfig.BATTLE_START_BLUE_AREA)
+        if (startBlue != null) {
+            log("✅ OCR找到开始行动(蓝) → 点击")
+            clickAbs(startBlue.first, startBlue.second)
+        } else {
+            log("⚠️ 未识别到开始行动(蓝) → 固定坐标兜底")
+            click(DeviceConfig.BATTLE_START_BLUE_BTN)
         }
-        
-        // 退出：点左上角小房子
-        log("点小房子回导航")
-        click(DeviceConfig.NAV_HOME)
+        delay(2500)
+
+        // 7) 编队页 → 开始行动（橙，代理指挥 ×10 不动）
+        if (!isRunning) return DailyState.DONE
+        checkPaused()
+        val startOrange = checkOcrText("开始行动", DeviceConfig.BATTLE_SQUAD_START_AREA)
+        if (startOrange != null) {
+            log("✅ OCR找到开始行动(橙) → 点击")
+            clickAbs(startOrange.first, startOrange.second)
+        } else {
+            log("⚠️ 未识别到开始行动(橙) → 固定坐标兜底")
+            click(DeviceConfig.BATTLE_SQUAD_START_BTN)
+        }
+
+        // 8) 等「行动结束」画面（代理指挥 ×10 自己打完，上限 2 分钟）
+        if (!waitForBattleEnd(2 * 60 * 1000L)) {
+            log("❌ 等待「行动结束」超时（2分钟）")
+            if (isRunning) onError?.invoke("刷1-7 等待行动结束超时")
+            return DailyState.DONE
+        }
+        if (!isRunning) return DailyState.DONE
+
+        // 9) 行动结束画面点右方继续
+        log("点右方继续")
+        click(DeviceConfig.BATTLE_RESULT_CONTINUE)
+
+        // 10) 等回到关卡地图（最多 8 秒；认不出也继续，用录制点）
+        if (!waitForBattleMap(8000)) {
+            log("⚠️ 未等到关卡地图特征，继续按录制点走")
+        }
+        if (!isRunning) return DailyState.DONE
+
+        // 11) 地图 → 小房子 → 导航栏首页 → 主界面
+        log("点小房子打开导航栏")
+        click(DeviceConfig.BATTLE_MAP_HOME_BTN)
+        delay(1800)
+        clickOcrItem("首页", DeviceConfig.NAV_BAR_HOME_OCR_AREA, DeviceConfig.NAV_BAR_HOME)
         delay(1500)
-        
-        // 点首页回主界面
-        log("点首页回主页")
-        click(DeviceConfig.NAV_HOME)
-        delay(1500)
-        
-        return DailyState.MISSION
+
+        log("✅ 刷1-7 完成，已回主界面")
+        return DailyState.DONE
+    }
+
+    /** 等「行动结束」画面出现（左上角「行动结束 / MISSION RESULTS」） */
+    private fun waitForBattleEnd(timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline && isRunning) {
+            checkPaused()
+            if (checkOcrText("行动结束", DeviceConfig.BATTLE_END_OCR_AREA) != null ||
+                checkOcrText("MISSION RESULTS", DeviceConfig.BATTLE_END_OCR_AREA) != null) {
+                log("✅ 检测到「行动结束」")
+                return true
+            }
+            delay(3000)
+        }
+        return false
+    }
+
+    /** 等回到关卡地图（右下角「当前进度」） */
+    private fun waitForBattleMap(timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline && isRunning) {
+            checkPaused()
+            if (checkOcrText("当前进度", DeviceConfig.BATTLE_MAP_OCR_AREA) != null) {
+                log("✅ 已回到关卡地图")
+                return true
+            }
+            delay(500)
+        }
+        return false
     }
     
     /**
@@ -1997,7 +2054,7 @@ class DailyRoutine(
     }
     
     private fun runBattle17Module() {
-        log("=== [测试] 刷1-7（请在终端界面） ===")
+        log("=== [测试] 刷1-7（请在信用商店界面） ===")
         handleBattle17()
         onAction?.invoke(TestAction.ModuleDone(TestModule.BATTLE_1_7))
     }

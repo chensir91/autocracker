@@ -224,6 +224,12 @@ object DeviceConfig {
     
     /** 小房子 OCR 搜索区域 */
     val NAV_HOME_TAB_AREA = PctRect(8f, 0f, 34f, 12f)
+
+    /** 展开导航栏后「首页」按钮 ✅录制 */
+    val NAV_BAR_HOME = PctCoord(17.1f, 39.4f)
+
+    /** 展开导航栏后「首页」OCR 区域 */
+    val NAV_BAR_HOME_OCR_AREA = PctRect(8f, 20f, 26f, 45f)
     
     /** 导航栏「公开招募」✅实测 (1660,431)，y 有偏差用 OCR 兜底 */
     val NAV_RECRUIT = PctCoord(69.2f, 36.0f)
@@ -406,34 +412,53 @@ object DeviceConfig {
     /** 「获得物资 / 获得信用」弹窗底部打勾 ✅录制 */
     val CREDIT_OBTAIN_OK = PctCoord(50f, 89.5f)
     
-    // ============ 终端→1-7 ============
-    
-    /** 终端底部导航-主题曲tab (左下第二个) ✅截图验证 */
-    val TERM_THEME_TAB = PctCoord(22f, 92f)
-    
-    /** 终端底部导航-终端tab (最左) ✅ */
-    val TERM_TERMINAL_TAB = PctCoord(7f, 92f)
-    
-    /** 黑暗时代下卡片 (三张卡片的中间/偏右) ⚠️截图估算 */
-    val DARK_AGE_BELOW = PctCoord(72f, 43f)
-    
-    /** 前往章节按钮 (右下角) ⚠️截图估算 */
-    val GO_TO_CHAPTER = PctCoord(91f, 85f)
-    
-    /** 1-7关卡节点 (关卡地图中部) ⚠️截图估算 */
-    val STAGE_1_7 = PctCoord(65f, 31f)
-    
-    /** 开始行动蓝按钮搜索区域（关卡选择界面右下） ✅截图验证 */
+    // ============ 刷1-7 (v3.50 按真机录制重做) ============
+    // 起点: 信用商店页 → 小房子 → 导航栏终端 → 主题曲 → 黑暗时代下 → 前往章节
+    //      → 1-7 → 开始行动(蓝) → 编队页开始行动(橙)
+    //      → 等「行动结束」→ 点右方继续 → 等地图 → 小房子 → 导航栏首页 → 主界面
+
+    /** 导航栏「终端」✅录制 */
+    val BATTLE_NAV_TERMINAL = PctCoord(42.0f, 17.2f)
+
+    /** 导航栏「终端」OCR 区域 */
+    val BATTLE_NAV_TERMINAL_OCR_AREA = PctRect(35f, 8f, 52f, 30f)
+
+    /** 终端首页底部主题曲tab ✅录制 */
+    val TERM_THEME_TAB = PctCoord(22.0f, 93.0f)
+
+    /** 黑暗时代下卡片 ✅录制 */
+    val DARK_AGE_BELOW = PctCoord(69.5f, 56.1f)
+
+    /** 前往章节按钮 ✅录制 */
+    val GO_TO_CHAPTER = PctCoord(90.1f, 83.5f)
+
+    /** 关卡地图 1-7 节点 ✅录制 */
+    val STAGE_1_7 = PctCoord(49.2f, 33.1f)
+
+    /** 关卡详情「开始行动」蓝按钮：OCR 区域 + 固定坐标兜底 */
     val BATTLE_START_BLUE_AREA = PctRect(83f, 82f, 98f, 96f)
-    
-    /** 开始行动橙按钮搜索区域（编队界面右下） ✅截图验证 */
-    val BATTLE_START_ORANGE_AREA = PctRect(60f, 70f, 98f, 96f)
-    
-    /** 行动结束白字搜索区域 (左上方) ✅截图验证 */
-    val BATTLE_END_AREA = PctRect(4f, 8f, 25f, 20f)
-    
-    /** 战斗结束后点击继续（屏幕中央） */
-    val BATTLE_CONTINUE = PctCoord(50f, 50f)
+    val BATTLE_START_BLUE_BTN = PctCoord(90.2f, 90.6f)
+
+    /** 编队页「开始行动」橙按钮：OCR 区域 + 固定坐标兜底 */
+    val BATTLE_SQUAD_START_AREA = PctRect(68f, 45f, 90f, 95f)
+    val BATTLE_SQUAD_START_BTN = PctCoord(77.8f, 70.1f)
+
+    /** 行动结束画面：左上方「行动结束 / MISSION RESULTS」 */
+    val BATTLE_END_OCR_AREA = PctRect(0f, 10f, 45f, 50f)
+
+    /** 行动结束画面点右方继续 ✅录制 */
+    val BATTLE_RESULT_CONTINUE = PctCoord(70.2f, 47.7f)
+
+    /** 战斗后地图特征（右下角「当前进度 / EPISODE」） */
+    val BATTLE_MAP_OCR_AREA = PctRect(55f, 80f, 100f, 100f)
+
+    /** 地图页小房子 ✅录制 */
+    val BATTLE_MAP_HOME_BTN = PctCoord(19.5f, 6.4f)
+
+    // ============ 主界面资源栏（清弹窗判断"已在主界面"） ============
+
+    /** 右上角龙门币/合成玉/源石数字区域（不含上面的时间） */
+    val MAIN_RESOURCE_AREA = PctRect(58f, 6f, 93f, 14f)
     
     // ============ 任务 ============
     
@@ -513,15 +538,6 @@ object DeviceConfig {
     val COLOR_CREDIT_BUY = ColorRule("购买物品橙", { it > 200 }, { it in 80..140 }, { it < 50 })
     
     // ---- 战斗 ----
-    
-    /** 开始行动蓝按钮(关卡选择): R<40, G>100, B>150 ✅截图验证 */
-    val COLOR_BATTLE_START_BLUE = ColorRule("开始行动蓝", { it < 40 }, { it > 100 }, { it > 150 })
-    
-    /** 开始行动橙按钮(编队): R>200, G>180, B<80 ✅截图验证 */
-    val COLOR_BATTLE_START_ORANGE = ColorRule("开始行动橙", { it > 200 }, { it > 180 }, { it < 80 })
-    
-    /** 行动结束白字: R>250, G>250, B>250 ✅截图验证 */
-    val COLOR_BATTLE_END_WHITE = ColorRule("行动结束白", { it > 250 }, { it > 250 }, { it > 250 })
     
     // ---- 任务 ----
     
