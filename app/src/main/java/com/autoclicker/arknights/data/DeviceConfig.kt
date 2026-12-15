@@ -417,11 +417,8 @@ object DeviceConfig {
     //      → 1-7 → 开始行动(蓝) → 编队页开始行动(橙)
     //      → 等「行动结束」→ 点右方继续 → 等地图 → 小房子 → 导航栏首页 → 主界面
 
-    /** 导航栏「终端」✅录制 */
+    /** 导航栏「终端」✅录制（测试时文字被 App 顶栏遮住，只能点固定坐标） */
     val BATTLE_NAV_TERMINAL = PctCoord(42.0f, 17.2f)
-
-    /** 导航栏「终端」OCR 区域 */
-    val BATTLE_NAV_TERMINAL_OCR_AREA = PctRect(35f, 8f, 52f, 30f)
 
     /** 终端首页底部主题曲tab ✅录制 */
     val TERM_THEME_TAB = PctCoord(22.0f, 93.0f)
@@ -456,10 +453,16 @@ object DeviceConfig {
     val BATTLE_MAP_HOME_BTN = PctCoord(19.5f, 6.4f)
 
     // ============ 主界面资源栏（清弹窗判断"已在主界面"） ============
+    // 只框数字本身，避开：上面那行日期、弹窗自己的计时器（09:49:01 在 69~74%, 10~13%）
 
-    /** 右上角龙门币/合成玉/源石数字区域（不含上面的时间） */
-    val MAIN_RESOURCE_AREA = PctRect(58f, 6f, 93f, 14f)
-    
+    /** 右上角龙门币数字区域 */
+    val MAIN_RESOURCE_AREA_LMD = PctRect(58f, 7f, 69f, 12.5f)
+
+    /** 右上角合成玉数字区域 */
+    val MAIN_RESOURCE_AREA_ORUNDUM = PctRect(72.5f, 4.5f, 80.5f, 10f)
+
+    /** 右上角源石数字区域 */
+    val MAIN_RESOURCE_AREA_ORIGINIUM = PctRect(83f, 4f, 92f, 9.5f)    
     // ============ 任务 ============
     
     /** 任务模块(主界面中下方) ❌需OCR */

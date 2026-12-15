@@ -1679,11 +1679,36 @@ class DailyRoutine(
         return false
     }
 
-    /** 主界面右上角资源栏（龙门币/合成玉/源石）是否出现数字 */
+    /** 主界面右上角资源栏（龙门币/合成玉/源石）是否出现数字（一次截图一次 OCR） */
     private fun checkMainResourceNumbers(): Boolean {
-        return ocrBlocksIn(DeviceConfig.MAIN_RESOURCE_AREA).any { block ->
-            block.first.any { it in '0'..'9' }
+        val bmp = screenshot() ?: return false
+        val blocks = OcrHelper.recognizeText(bmp)
+        val areas = listOf(
+            DeviceConfig.MAIN_RESOURCE_AREA_LMD,
+            DeviceConfig.MAIN_RESOURCE_AREA_ORUNDUM,
+            DeviceConfig.MAIN_RESOURCE_AREA_ORIGINIUM
+        )
+        var hit = false
+        for (area in areas) {
+            val abs = screenToBmpRect(area, bmp)
+            if (blocks.any { abs.contains(it.boundingBox.centerX(), it.boundingBox.centerY()) && it.text.any { c -> c in '0'..'9' } }) {
+                hit = true
+                break
+            }
         }
+        bmp.recycle()
+        return hit
+    }
+
+    /** 在裁剪区域里等某段文字出现（只确认存在，不点击） */
+    private fun waitForOcrCropped(label: String, area: DeviceConfig.PctRect, timeoutMs: Long = 4000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline && isRunning) {
+            checkPaused()
+            if (ocrBlocksCropped(area).any { ocrMatch(it.first, label) }) return true
+            delay(300)
+        }
+        return false
     }
     
     /**
@@ -1701,8 +1726,15 @@ class DailyRoutine(
         // 1) 信用商店页 → 小房子 → 导航栏 → 终端
         log("点小房子打开导航栏")
         click(DeviceConfig.CREDIT_HOME_BTN)
-        delay(1800)
-        clickOcrItem("终端", DeviceConfig.BATTLE_NAV_TERMINAL_OCR_AREA, DeviceConfig.BATTLE_NAV_TERMINAL)
+        // 测试时 App 顶栏会遮住导航栏的「终端」文字，OCR 认不到它；
+        // 用可见的「首页」确认导航栏已展开，再用录制验证过的坐标点终端
+        if (!waitForOcrCropped("首页", DeviceConfig.NAV_BAR_HOME_OCR_AREA, 4000)) {
+            log("❌ 没识别到导航栏「首页」，小房子可能没点开（请确认从信用商店界面开始）")
+            if (isRunning) onError?.invoke("刷1-7：没打开导航栏，请从信用商店界面开始")
+            return DailyState.DONE
+        }
+        log("点导航栏「终端」（固定坐标，录制验证）")
+        click(DeviceConfig.BATTLE_NAV_TERMINAL)
         delay(2500)
 
         // 2) 终端首页 → 底部主题曲 tab
@@ -1739,9 +1771,10 @@ class DailyRoutine(
         delay(2500)
 
         // 7) 编队页 → 开始行动（橙，代理指挥 ×10 不动）
+        // 按钮文字是竖排两行，OCR 会拆成「开始」「行动」，所以只匹配「开始」
         if (!isRunning) return DailyState.DONE
         checkPaused()
-        val startOrange = checkOcrText("开始行动", DeviceConfig.BATTLE_SQUAD_START_AREA)
+        val startOrange = checkOcrText("开始", DeviceConfig.BATTLE_SQUAD_START_AREA)
         if (startOrange != null) {
             log("✅ OCR找到开始行动(橙) → 点击")
             clickAbs(startOrange.first, startOrange.second)
@@ -1762,8 +1795,8 @@ class DailyRoutine(
         log("点右方继续")
         click(DeviceConfig.BATTLE_RESULT_CONTINUE)
 
-        // 10) 等回到关卡地图（最多 8 秒；认不出也继续，用录制点）
-        if (!waitForBattleMap(8000)) {
+        // 10) 等回到关卡地图（最多 12 秒；认不出也继续，用录制点）
+        if (!waitForBattleMap(12000)) {
             log("⚠️ 未等到关卡地图特征，继续按录制点走")
         }
         if (!isRunning) return DailyState.DONE
@@ -1794,12 +1827,13 @@ class DailyRoutine(
         return false
     }
 
-    /** 等回到关卡地图（右下角「当前进度」） */
+    /** 等回到关卡地图（右下角「当前进度」/「EPISODE」） */
     private fun waitForBattleMap(timeoutMs: Long): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline && isRunning) {
             checkPaused()
-            if (checkOcrText("当前进度", DeviceConfig.BATTLE_MAP_OCR_AREA) != null) {
+            if (checkOcrText("当前进度", DeviceConfig.BATTLE_MAP_OCR_AREA) != null ||
+                checkOcrText("EPISODE", DeviceConfig.BATTLE_MAP_OCR_AREA) != null) {
                 log("✅ 已回到关卡地图")
                 return true
             }
