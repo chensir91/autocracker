@@ -1700,66 +1700,118 @@ class DailyRoutine(
         return hit
     }
 
-    /** 在裁剪区域里等某段文字出现（只确认存在，不点击） */
-    private fun waitForOcrCropped(label: String, area: DeviceConfig.PctRect, timeoutMs: Long = 4000): Boolean {
+    /** 在已截好的图里，裁剪到指定区域再 OCR，看是否包含目标文字（避免整行被认成一块） */
+    private fun ocrMatchInCrop(bmp: Bitmap, label: String, area: DeviceConfig.PctRect): Boolean {
+        val abs = screenToBmpRect(area, bmp)
+        val left = abs.left.coerceAtLeast(0)
+        val top = abs.top.coerceAtLeast(0)
+        val right = abs.right.coerceAtMost(bmp.width)
+        val bottom = abs.bottom.coerceAtMost(bmp.height)
+        if (right - left <= 4 || bottom - top <= 4) return false
+        val crop = Bitmap.createBitmap(bmp, left, top, right - left, bottom - top)
+        val hit = OcrHelper.recognizeText(crop).any { ocrMatch(it.text, label) }
+        crop.recycle()
+        return hit
+    }
+
+    /**
+     * 等界面特征出现：任一 (文字, 区域) 命中即返回 true。
+     * 一次截图，按特征区域逐块裁剪后再 OCR，避免「整行认成一块」把文字中心带偏。
+     */
+    private fun waitForFeature(timeoutMs: Long, vararg features: Pair<String, DeviceConfig.PctRect>): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline && isRunning) {
             checkPaused()
-            if (ocrBlocksCropped(area).any { ocrMatch(it.first, label) }) return true
+            val bmp = screenshot()
+            if (bmp != null) {
+                val matched = features.any { (label, area) -> ocrMatchInCrop(bmp, label, area) }
+                bmp.recycle()
+                if (matched) return true
+            }
+            delay(400)
+        }
+        return false
+    }
+
+    /** 点之前确认当前界面；看不到特征就报错并停住，绝不盲点 */
+    private fun ensureScreen(desc: String, timeoutMs: Long, vararg features: Pair<String, DeviceConfig.PctRect>): Boolean {
+        if (waitForFeature(timeoutMs, *features)) {
+            log("✅ 界面确认：$desc")
+            return true
+        }
+        log("❌ 未检测到「$desc」界面，已停止（不盲点）")
+        if (isRunning) onError?.invoke("刷1-7：未检测到「$desc」界面，已停止")
+        return false
+    }
+
+    /** 等主界面出现（右上角资源栏有数字） */
+    private fun waitForMainScreen(timeoutMs: Long = 4000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline && isRunning) {
+            checkPaused()
+            if (checkMainResourceNumbers()) return true
             delay(300)
         }
         return false
     }
     
     /**
-     * ⑨ 刷1-7 — v3.50 按真机录制重做（代理指挥 ×10，游戏自己打）
+     * ⑨ 刷1-7 — v3.51 每步点击前先确认界面（代理指挥 ×10，游戏自己打）
      *
      * 起点：信用商店页
      * 小房子 → 导航栏终端 → 主题曲 → 黑暗时代下 → 前往章节 → 1-7
      * → 开始行动(蓝) → 编队页开始行动(橙) → 等「行动结束」
-     * → 点右方继续 → 等回地图 → 小房子 → 导航栏首页 → 主界面 → DONE
+     * → 点右方继续 → 等回关卡 → 小房子 → 导航栏首页 → 主界面 → DONE
+     *
+     * 每一步都先 ensureScreen 确认特征，认不出就报错停住，不盲点。
      */
     private fun handleBattle17(): DailyState {
         log("=== 刷1-7 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.BATTLE_1_7))
 
-        // 1) 信用商店页 → 小房子 → 导航栏 → 终端
+        // 0) 起点必须在信用商店界面
+        if (!ensureScreen("信用商店", 3000,
+                "库存更新倒计时" to DeviceConfig.CREDIT_SCREEN_OCR_AREA,
+                "干员解锁进度" to DeviceConfig.CREDIT_SCREEN_OCR_AREA_LEFT)) return DailyState.DONE
+
+        // 1) 小房子 → 导航栏 → 终端
         log("点小房子打开导航栏")
         click(DeviceConfig.CREDIT_HOME_BTN)
-        // 测试时 App 顶栏会遮住导航栏的「终端」文字，OCR 认不到它；
-        // 用可见的「首页」确认导航栏已展开，再用录制验证过的坐标点终端
-        if (!waitForOcrCropped("首页", DeviceConfig.NAV_BAR_HOME_OCR_AREA, 4000)) {
-            log("❌ 没识别到导航栏「首页」，小房子可能没点开（请确认从信用商店界面开始）")
-            if (isRunning) onError?.invoke("刷1-7：没打开导航栏，请从信用商店界面开始")
-            return DailyState.DONE
-        }
-        log("点导航栏「终端」（固定坐标，录制验证）")
+        if (!ensureScreen("导航栏", 5000, "首页" to DeviceConfig.NAV_BAR_HOME_OCR_AREA)) return DailyState.DONE
+        // 测试时 App 顶栏会遮住「终端」文字，OCR 认不到；用「首页」确认导航已展开后点录制坐标
+        log("点导航栏「终端」")
         click(DeviceConfig.BATTLE_NAV_TERMINAL)
-        delay(2500)
 
         // 2) 终端首页 → 底部主题曲 tab
+        if (!ensureScreen("终端首页", 6000,
+                "终端" to DeviceConfig.BATTLE_TERMINAL_TAB_AREA)) return DailyState.DONE
         log("点主题曲tab")
         click(DeviceConfig.TERM_THEME_TAB)
-        delay(2000)
 
         // 3) 主题曲列表 → 黑暗时代下
+        if (!ensureScreen("主题曲列表", 6000,
+                "主题曲" to DeviceConfig.BATTLE_THEME_TITLE_AREA,
+                "为了明日" to DeviceConfig.BATTLE_THEME_TITLE_AREA)) return DailyState.DONE
         log("点黑暗时代下")
         click(DeviceConfig.DARK_AGE_BELOW)
-        delay(2000)
 
         // 4) 章节页 → 前往章节
+        if (!ensureScreen("黑暗时代下章节页", 6000,
+                "前往章节" to DeviceConfig.BATTLE_CHAPTER_OCR_AREA)) return DailyState.DONE
         log("点前往章节")
         click(DeviceConfig.GO_TO_CHAPTER)
-        delay(2000)
 
         // 5) 关卡地图 → 1-7
+        if (!ensureScreen("关卡地图", 6000,
+                "当前进度" to DeviceConfig.BATTLE_MAP_OCR_AREA,
+                "EPISODE" to DeviceConfig.BATTLE_MAP_OCR_AREA,
+                "TR-9" to DeviceConfig.BATTLE_MAP_NODE_AREA)) return DailyState.DONE
         log("点1-7关卡")
         click(DeviceConfig.STAGE_1_7)
-        delay(1500)
 
         // 6) 关卡详情 → 开始行动（蓝）
-        if (!isRunning) return DailyState.DONE
-        checkPaused()
+        if (!ensureScreen("关卡详情", 6000,
+                "代理指挥" to DeviceConfig.BATTLE_DETAIL_OCR_AREA)) return DailyState.DONE
         val startBlue = checkOcrText("开始行动", DeviceConfig.BATTLE_START_BLUE_AREA)
         if (startBlue != null) {
             log("✅ OCR找到开始行动(蓝) → 点击")
@@ -1768,12 +1820,12 @@ class DailyRoutine(
             log("⚠️ 未识别到开始行动(蓝) → 固定坐标兜底")
             click(DeviceConfig.BATTLE_START_BLUE_BTN)
         }
-        delay(2500)
 
         // 7) 编队页 → 开始行动（橙，代理指挥 ×10 不动）
         // 按钮文字是竖排两行，OCR 会拆成「开始」「行动」，所以只匹配「开始」
-        if (!isRunning) return DailyState.DONE
-        checkPaused()
+        if (!ensureScreen("编队界面", 6000,
+                "快捷编队" to DeviceConfig.BATTLE_SQUAD_TOP_AREA,
+                "本次行动配置不可更改" to DeviceConfig.BATTLE_SQUAD_BOTTOM_AREA)) return DailyState.DONE
         val startOrange = checkOcrText("开始", DeviceConfig.BATTLE_SQUAD_START_AREA)
         if (startOrange != null) {
             log("✅ OCR找到开始行动(橙) → 点击")
@@ -1795,19 +1847,23 @@ class DailyRoutine(
         log("点右方继续")
         click(DeviceConfig.BATTLE_RESULT_CONTINUE)
 
-        // 10) 等回到关卡地图（最多 12 秒；认不出也继续，用录制点）
-        if (!waitForBattleMap(12000)) {
-            log("⚠️ 未等到关卡地图特征，继续按录制点走")
-        }
+        // 10) 等回到关卡界面：地图（有当前进度/EPISODE）或详情面板还开着（有代理指挥）
+        if (!ensureScreen("战后关卡界面", 15000,
+                "当前进度" to DeviceConfig.BATTLE_MAP_OCR_AREA,
+                "EPISODE" to DeviceConfig.BATTLE_MAP_OCR_AREA,
+                "代理指挥" to DeviceConfig.BATTLE_DETAIL_OCR_AREA)) return DailyState.DONE
         if (!isRunning) return DailyState.DONE
 
-        // 11) 地图 → 小房子 → 导航栏首页 → 主界面
+        // 11) 小房子 → 导航栏 → 首页
         log("点小房子打开导航栏")
         click(DeviceConfig.BATTLE_MAP_HOME_BTN)
-        delay(1800)
-        clickOcrItem("首页", DeviceConfig.NAV_BAR_HOME_OCR_AREA, DeviceConfig.NAV_BAR_HOME)
-        delay(1500)
+        if (!ensureScreen("导航栏", 5000, "首页" to DeviceConfig.NAV_BAR_HOME_OCR_AREA)) return DailyState.DONE
+        clickOcrItem("首页", DeviceConfig.NAV_BAR_HOME_OCR_AREA, DeviceConfig.NAV_BAR_HOME, timeoutMs = 2000)
 
+        // 12) 确认回到主界面
+        if (!waitForMainScreen(4000)) {
+            log("⚠️ 没识别到主界面资源栏数字（可能还在切界面）")
+        }
         log("✅ 刷1-7 完成，已回主界面")
         return DailyState.DONE
     }
@@ -1823,21 +1879,6 @@ class DailyRoutine(
                 return true
             }
             delay(3000)
-        }
-        return false
-    }
-
-    /** 等回到关卡地图（右下角「当前进度」/「EPISODE」） */
-    private fun waitForBattleMap(timeoutMs: Long): Boolean {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline && isRunning) {
-            checkPaused()
-            if (checkOcrText("当前进度", DeviceConfig.BATTLE_MAP_OCR_AREA) != null ||
-                checkOcrText("EPISODE", DeviceConfig.BATTLE_MAP_OCR_AREA) != null) {
-                log("✅ 已回到关卡地图")
-                return true
-            }
-            delay(500)
         }
         return false
     }

@@ -449,8 +449,31 @@ object DeviceConfig {
     /** 战斗后地图特征（右下角「当前进度 / EPISODE」） */
     val BATTLE_MAP_OCR_AREA = PctRect(55f, 80f, 100f, 100f)
 
+    /** 地图上的关卡名（「TR-9」/「1-7」） */
+    val BATTLE_MAP_NODE_AREA = PctRect(20f, 25f, 60f, 50f)
+
     /** 地图页小房子 ✅录制 */
     val BATTLE_MAP_HOME_BTN = PctCoord(19.5f, 6.4f)
+
+    // ---- 各界面特征（每次点击前先确认自己在预期界面） ----
+
+    /** 终端首页：底部选中 tab 的「终端」文字 */
+    val BATTLE_TERMINAL_TAB_AREA = PctRect(0f, 82f, 16f, 100f)
+
+    /** 主题曲列表：「Main Story / 主题曲」「为了明日」 */
+    val BATTLE_THEME_TITLE_AREA = PctRect(5f, 15f, 45f, 42f)
+
+    /** 章节页：右下「前往章节」 */
+    val BATTLE_CHAPTER_OCR_AREA = PctRect(78f, 76f, 100f, 92f)
+
+    /** 关卡详情：右侧「代理指挥」 */
+    val BATTLE_DETAIL_OCR_AREA = PctRect(75f, 74f, 100f, 88f)
+
+    /** 编队页：右上「快捷编队」 */
+    val BATTLE_SQUAD_TOP_AREA = PctRect(68f, 1f, 98f, 12f)
+
+    /** 编队页：底部「本次行动配置不可更改」 */
+    val BATTLE_SQUAD_BOTTOM_AREA = PctRect(15f, 88f, 45f, 100f)
 
     // ============ 主界面资源栏（清弹窗判断"已在主界面"） ============
     // 只框数字本身，避开：上面那行日期、弹窗自己的计时器（09:49:01 在 69~74%, 10~13%）
