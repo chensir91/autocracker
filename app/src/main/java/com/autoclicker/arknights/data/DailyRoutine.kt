@@ -1899,55 +1899,83 @@ class DailyRoutine(
     }
     
     /**
-     * ⑩ 领任务 — 识中下方任务→点→日常收集×2→周常→收集×2→箭头返回
-     * → 下一状态: DONE
+     * ⑩ 领任务 — v3.54 按真机录制重做
+     * 主界面「任务」卡 → 日常「收集全部」→ 点掉奖励弹窗
+     * → 「周常任务」tab → 「收集全部」→ 点掉弹窗 → 停在任务页
+     *
+     * 每步先确认界面；「收集全部」变灰（非蓝）就跳过，不盲点。
      */
     private fun handleMission(): DailyState {
         log("=== 领任务 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.MISSION))
-        
-        // 识别主界面中下方任务模块并点击
-        log("点击任务模块")
-        click(DeviceConfig.MISSION_MODULE)
-        delay(2000)
-        
-        // 日常任务页 — 点右上方"收集全部"2下（间隔1s）
-        val collectFound1 = checkColorInArea(DeviceConfig.COLLECT_ALL_AREA, DeviceConfig.COLOR_MISSION_BLUE)
-        if (collectFound1 != null) {
-            log("✅ 日常-找到收集全部 → 点击")
-            clickAbs(collectFound1.first, collectFound1.second)
-            delay(1000)
-            // 第二下
-            clickAbs(collectFound1.first, collectFound1.second)
-            delay(1500)
-        } else {
-            log("⚠️ 日常-未找到收集全部")
+
+        // 0) 起点必须在主界面
+        if (!ensureScreen("主界面", 3000,
+                "任务" to DeviceConfig.MAIN_MISSION_CARD_AREA,
+                "基建" to DeviceConfig.MAIN_BASE_CARD_AREA)) return DailyState.DONE
+
+        // 1) 点「任务」卡片进任务页
+        log("点任务卡片")
+        delay(200)
+        click(DeviceConfig.MISSION_CARD)
+        if (!ensureScreen("任务页", 6000,
+                "日常任务" to DeviceConfig.MISSION_TAB_OCR_AREA,
+                "周常任务" to DeviceConfig.MISSION_TAB_OCR_AREA,
+                "收集全部" to DeviceConfig.MISSION_COLLECT_OCR_AREA)) return DailyState.DONE
+
+        // 2) 日常任务：收集全部 → 点掉弹窗
+        collectMissionTab("日常")
+
+        // 3) 切到周常任务 tab
+        log("切到周常任务")
+        delay(200)
+        if (!clickOcrConfirmed("周常任务", DeviceConfig.MISSION_TAB_OCR_AREA, DeviceConfig.MISSION_WEEKLY_TAB, timeoutMs = 5000)) {
+            log("❌ 没找到「周常任务」tab，已停止")
+            if (isRunning) onError?.invoke("领任务：没找到周常任务 tab")
+            return DailyState.DONE
         }
-        
-        // 切换到周常任务tab
-        log("切换到周常任务")
-        click(DeviceConfig.WEEKLY_TAB)
         delay(1500)
-        
-        // 周常任务页 — 点右上方"收集全部"2下（间隔1s）
-        val collectFound2 = checkColorInArea(DeviceConfig.COLLECT_ALL_AREA, DeviceConfig.COLOR_MISSION_BLUE)
-        if (collectFound2 != null) {
-            log("✅ 周常-找到收集全部 → 点击")
-            clickAbs(collectFound2.first, collectFound2.second)
-            delay(1000)
-            clickAbs(collectFound2.first, collectFound2.second)
-            delay(1500)
-        } else {
-            log("⚠️ 周常-未找到收集全部")
-        }
-        
-        // 点左上角箭头返回主界面
-        log("点箭头返回主页")
-        click(DeviceConfig.NAV_BACK)
-        delay(1000)
-        
-        log("✅ 任务模块完成")
+        if (!ensureScreen("周常任务页", 5000,
+                "周常任务" to DeviceConfig.MISSION_TAB_OCR_AREA,
+                "收集全部" to DeviceConfig.MISSION_COLLECT_OCR_AREA)) return DailyState.DONE
+
+        // 4) 周常任务：收集全部 → 点掉弹窗
+        collectMissionTab("周常")
+
+        log("✅ 任务模块完成（停在任务页）")
         return DailyState.DONE
+    }
+
+    /**
+     * 在当前任务 tab 上点「收集全部」并点掉奖励弹窗。
+     * 按钮 OCR 到「收集全部」且是蓝色才点；变灰/没有可领的就跳过。
+     * 收集后等待「获得物资」弹窗，点底部勾，最多处理 3 个弹窗。
+     */
+    private fun collectMissionTab(label: String) {
+        delay(200)
+        val btn = checkOcrText("收集全部", DeviceConfig.MISSION_COLLECT_OCR_AREA)
+        val blue = btn != null && checkColorInArea(DeviceConfig.MISSION_COLLECT_OCR_AREA, DeviceConfig.COLOR_MISSION_BLUE) != null
+        if (btn == null) {
+            log("⚠️ $label-没识别到「收集全部」，跳过")
+            return
+        }
+        if (!blue) {
+            log("⚠️ $label-「收集全部」不是蓝色（无可领取），跳过")
+            return
+        }
+        log("✅ $label-收集全部是蓝色 → 点击")
+        click(DeviceConfig.MISSION_COLLECT_BTN)
+        delay(1200)
+
+        // 点掉奖励弹窗：识别「获得物资」后点底部勾，最多 3 个
+        var dismissed = 0
+        while (dismissed < 3 && isRunning) {
+            checkPaused()
+            if (!waitAndDismissObtainPopup(2500)) break
+            dismissed++
+            log("✅ 已点掉第 $dismissed 个奖励弹窗")
+        }
+        if (dismissed == 0) log("⚠️ $label-未见奖励弹窗（可能无可领取）")
     }
     
     // ============ 公开接口 ============

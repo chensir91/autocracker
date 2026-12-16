@@ -484,16 +484,23 @@ object DeviceConfig {
 
     /** 主界面「基建」卡片文字区域 */
     val MAIN_BASE_CARD_AREA = PctRect(71f, 78f, 82f, 95f)    
-    // ============ 任务 ============
-    
-    /** 任务模块(主界面中下方) ❌需OCR */
-    val MISSION_MODULE = PctCoord(83f, 78f)
-    
-    /** "收集全部"蓝按钮搜索区域 ✅截图验证 */
-    val COLLECT_ALL_AREA = PctRect(72f, 5f, 92f, 18f)
-    
-    /** 周常任务tab ⚠️截图估算 */
-    val WEEKLY_TAB = PctCoord(30f, 5f)
+    // ============ 任务 (v3.54 按真机录制重做) ============
+    // 主界面点「任务」卡 → 日常收集全部 → 点掉奖励弹窗 → 周常tab → 收集全部 → 点掉弹窗
+
+    /** 主界面「任务」卡片 ✅录制 */
+    val MISSION_CARD = PctCoord(66.0f, 85.5f)
+
+    /** 任务页顶部 tab 栏（日常任务/周常任务/主线任务/特勤任务） */
+    val MISSION_TAB_OCR_AREA = PctRect(30f, 0f, 75f, 13f)
+
+    /** 「收集全部」按钮 OCR 区域 */
+    val MISSION_COLLECT_OCR_AREA = PctRect(70f, 10f, 90f, 24f)
+
+    /** 「收集全部」按钮点击坐标（日常/周常通用） ✅录制 */
+    val MISSION_COLLECT_BTN = PctCoord(80.4f, 16.9f)
+
+    /** 「周常任务」tab 点击坐标 ✅录制 */
+    val MISSION_WEEKLY_TAB = PctCoord(56.4f, 6.6f)
     
     // ============ 识色规则 ============
     
