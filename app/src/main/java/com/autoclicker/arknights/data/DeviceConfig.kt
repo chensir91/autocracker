@@ -475,17 +475,15 @@ object DeviceConfig {
     /** 编队页：底部「本次行动配置不可更改」 */
     val BATTLE_SQUAD_BOTTOM_AREA = PctRect(15f, 88f, 45f, 100f)
 
-    // ============ 主界面资源栏（清弹窗判断"已在主界面"） ============
-    // 只框数字本身，避开：上面那行日期、弹窗自己的计时器（09:49:01 在 69~74%, 10~13%）
+    // ============ 主界面特征（判断"已在主界面"，v3.53 换成认右侧卡片文字） ============
+    // 资源栏数字方案误判率高（弹窗计时器/App顶栏都会撞上），弃用。
+    // 主界面右侧固定有「任务」「基建」卡片，弹窗盖住时它们不可见。
 
-    /** 右上角龙门币数字区域 */
-    val MAIN_RESOURCE_AREA_LMD = PctRect(58f, 7f, 69f, 12.5f)
+    /** 主界面「任务」卡片文字区域 */
+    val MAIN_MISSION_CARD_AREA = PctRect(55f, 74f, 68f, 93f)
 
-    /** 右上角合成玉数字区域 */
-    val MAIN_RESOURCE_AREA_ORUNDUM = PctRect(72.5f, 4.5f, 80.5f, 10f)
-
-    /** 右上角源石数字区域 */
-    val MAIN_RESOURCE_AREA_ORIGINIUM = PctRect(83f, 4f, 92f, 9.5f)    
+    /** 主界面「基建」卡片文字区域 */
+    val MAIN_BASE_CARD_AREA = PctRect(71f, 78f, 82f, 95f)    
     // ============ 任务 ============
     
     /** 任务模块(主界面中下方) ❌需OCR */
