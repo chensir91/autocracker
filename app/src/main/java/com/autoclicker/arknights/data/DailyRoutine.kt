@@ -1151,17 +1151,22 @@ class DailyRoutine(
     }
 
     /** 是否在线索面板（图3）：中下方「解锁线索」或右下「快捷置入」 */
-    private fun checkClueBoard(): Boolean =
-        checkOcrText("解锁线索", DeviceConfig.CLUE_BOARD_UNLOCK_AREA) != null ||
+    private fun checkClueBoard(): Boolean {
+        delay(200)
+        return checkOcrText("解锁线索", DeviceConfig.CLUE_BOARD_UNLOCK_AREA) != null ||
             checkOcrText("快捷置入", DeviceConfig.CLUE_BOARD_QUICK_AREA) != null
+    }
 
     /** 是否在线索交流活动页（图2） */
-    private fun checkClueEvent(): Boolean =
-        checkOcrText("线索交流活动", DeviceConfig.CLUE_EVENT_AREA) != null ||
+    private fun checkClueEvent(): Boolean {
+        delay(200)
+        return checkOcrText("线索交流活动", DeviceConfig.CLUE_EVENT_AREA) != null ||
             checkOcrText("访问人数", DeviceConfig.CLUE_EVENT_AREA) != null
+    }
 
     /** 区域里某类颜色的像素占比（截图一次） */
     private fun colorRatioInArea(area: DeviceConfig.PctRect, pred: (Int, Int, Int) -> Boolean): Float {
+        delay(200)
         val bmp = screenshot() ?: return 0f
         val abs = screenToBmpRect(area, bmp)
         var hit = 0
@@ -1188,6 +1193,7 @@ class DailyRoutine(
 
     /** 区域平均亮度（解锁线索亮/暗判定） */
     private fun averageBrightnessInArea(area: DeviceConfig.PctRect): Int {
+        delay(200)
         val bmp = screenshot() ?: return 0
         val abs = screenToBmpRect(area, bmp)
         var sum = 0L
@@ -1907,6 +1913,8 @@ class DailyRoutine(
      * 一次截图，按特征区域逐块裁剪后再 OCR，避免「整行认成一块」把文字中心带偏。
      */
     private fun waitForFeature(timeoutMs: Long, vararg features: Pair<String, DeviceConfig.PctRect>): Boolean {
+        // 点完立刻识别容易截到动画中间帧，识别前先等 0.2s
+        delay(200)
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline && isRunning) {
             checkPaused()
