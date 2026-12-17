@@ -777,6 +777,7 @@ class DailyRoutine(
         // v3.53: 右侧「任务」/「基建」卡片可见 = 已在主界面，不再清弹窗
         if (checkMainScreen()) {
             log("✅ 检测到主界面卡片（任务/基建）→ 已在主界面，停止清弹窗")
+            enterBase()
             return DailyState.BASE_COLLECT
         }
         
@@ -806,6 +807,7 @@ class DailyRoutine(
             // v3.53: 右侧「任务」/「基建」卡片可见 = 已在主界面，直接停止清弹窗
             if (checkMainScreen()) {
                 log("✅ 第${popupRound}轮检测到主界面卡片（任务/基建）→ 已在主界面，停止清弹窗")
+                enterBase()
                 return DailyState.BASE_COLLECT
             }
             
@@ -835,6 +837,7 @@ class DailyRoutine(
                     // 兜底点完再看一眼是否已到主界面
                     if (checkOcrText("基建", DeviceConfig.MAIN_BASE_SEARCH_AREA) != null) {
                         log("✅ 兜底后已回到主界面")
+                        enterBase()
                         return DailyState.BASE_COLLECT
                     }
                     if (popupRound >= 5) {
@@ -864,6 +867,19 @@ class DailyRoutine(
 
     }
     
+    /** 清弹窗收尾：OCR 识别「基建」并点击进入基建界面 */
+    private fun enterBase() {
+        val base = checkOcrText("基建", DeviceConfig.MAIN_BASE_SEARCH_AREA)
+        if (base != null) {
+            log("✅ 识别到「基建」→ 点击 (${base.first}, ${base.second})")
+            clickAbs(base.first, base.second)
+        } else {
+            log("⚠️ 未识别到「基建」→ 固定坐标兜底")
+            click(DeviceConfig.MAIN_BASE)
+        }
+        delay(2000)
+    }
+
     /**
      * 搜索弹窗确认按钮 — 今日配给等弹窗底部的确认按钮
      * 确认按钮特征：黑色圆形中白色对勾，在底部中心区域(35-65%, 82-95%)
@@ -1548,7 +1564,7 @@ class DailyRoutine(
      * → 上排 5 格从右到左全买（信用够，不看价格）
      * → 下排 5 格从左到右：商品价 ≤ 信用才买，不够就结束
      *
-     * 跑完直接结束（目前只做单模块测试，不接刷 1-7）
+     * → 下一状态: BATTLE_1_7（一键日常里接刷 1-7；单模块测试忽略）
      */
     private fun handleCreditShop(): DailyState {
         log("=== 信用商店 ===")
@@ -1610,7 +1626,7 @@ class DailyRoutine(
         }
 
         log("✅ 信用商店完成，共买 $bought 件物品")
-        return DailyState.DONE
+        return DailyState.BATTLE_1_7
     }
 
     /** 单格购买结果 */
@@ -1971,9 +1987,10 @@ class DailyRoutine(
      * 起点：信用商店页
      * 小房子 → 导航栏终端 → 主题曲 → 黑暗时代下 → 前往章节 → 1-7
      * → 开始行动(蓝) → 编队页开始行动(橙) → 等「行动结束」
-     * → 点右方继续 → 等回关卡 → 小房子 → 导航栏首页 → 主界面 → DONE
+     * → 点右方继续 → 等回关卡 → 小房子 → 导航栏首页 → 主界面
      *
      * 每一步都先 ensureScreen 确认特征，认不出就报错停住，不盲点。
+     * → 下一状态: MISSION（一键日常里接领任务）
      */
     private fun handleBattle17(): DailyState {
         log("=== 刷1-7 ===")
@@ -2088,7 +2105,7 @@ class DailyRoutine(
             log("⚠️ 没识别到主界面卡片（可能还在切界面）")
         }
         log("✅ 刷1-7 完成，已回主界面")
-        return DailyState.DONE
+        return DailyState.MISSION
     }
 
     /** 等「行动结束」画面出现（左上角「行动结束 / MISSION RESULTS」） */
