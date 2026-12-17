@@ -50,6 +50,7 @@ class DailyRoutine(
         WAIT_WAKE,        // 等开始唤醒灰按钮出现
         CLEAR_POPUPS,     // 清活动弹窗（中间偏右上找X）
         BASE_COLLECT,     // 基建收取（铃铛→可收获→会客室）
+        CLUE_COLLECT,     // 线索收集（会客室收集中→线索面板→领取/收取/置入/解锁）
         CLUE_EXCHANGE,    // 线索交流（简化版，最后点好友进访问）
         FRIEND_VISIT,     // 好友访问（访问下位循环→小房子→公开招募）
         RECRUIT,          // 公招（处理槽位）
@@ -65,6 +66,7 @@ class DailyRoutine(
         ENTER_GAME,       // 进游戏
         CLEAR_POPUPS,     // 关弹窗
         BASE_COLLECT,     // 清基建
+        CLUE_COLLECT,     // 线索收集
         CLUE_EXCHANGE,    // 线索交流(简化)
         FRIEND_VISIT,     // 好友访问
         RECRUIT,          // 公招
@@ -1017,8 +1019,206 @@ class DailyRoutine(
         }
         delay(2000)
         
+        return DailyState.CLUE_COLLECT
+    }
+
+    /**
+     * ⑤ 线索收集 — v3.55 按截图实现
+     * 起点: 会客室房间（图1）
+     * 收集中 →（可能图2 线索交流活动→点<）→ 图3 线索面板
+     * → 上面按钮(带NEW): 图4 领取 → 回图3
+     * → 中间按钮(带NEW): 图5 全部收取 → 回图3
+     * → 快捷置入(橙色才点) → 解锁线索(亮才点；不亮点<)
+     * → 回会客室，继续好友线索交流
+     *
+     * → 下一状态: CLUE_EXCHANGE
+     */
+    private fun handleClueCollect(): DailyState {
+        log("=== 线索收集 ===")
+        onAction?.invoke(TestAction.StateChanged(DailyState.CLUE_COLLECT))
+        delay(300)
+
+        // 0) 确认在会客室房间（图1）
+        if (!ensureClueScreen("会客室房间", 4000,
+                "收集中" to DeviceConfig.CLUE_ROOM_COLLECT_AREA,
+                "会客室" to DeviceConfig.CLUE_ROOM_TITLE_AREA)) return DailyState.DONE
+
+        // 1) 点左下角「收集中」
+        log("点左下角收集中")
+        delay(200)
+        click(DeviceConfig.CLUE_ROOM_COLLECT_BTN)
+        delay(1500)
+
+        // 2) 可能进图2（线索交流活动）或直接进图3（线索面板）
+        var onBoard = false
+        val deadline = System.currentTimeMillis() + 8000
+        while (System.currentTimeMillis() < deadline && isRunning) {
+            checkPaused()
+            if (checkClueEvent()) {
+                log("识别到线索交流活动页 → 点左上角<")
+                delay(200)
+                click(DeviceConfig.NAV_BACK)
+                delay(1500)
+                onBoard = ensureClueScreen("线索面板(图3)", 5000,
+                        "解锁线索" to DeviceConfig.CLUE_BOARD_UNLOCK_AREA,
+                        "快捷置入" to DeviceConfig.CLUE_BOARD_QUICK_AREA)
+                break
+            }
+            if (checkClueBoard()) { onBoard = true; break }
+            delay(400)
+        }
+        if (!onBoard) {
+            log("❌ 没识别到线索面板，已停止")
+            if (isRunning) onError?.invoke("线索收集：没识别到线索面板")
+            return DailyState.DONE
+        }
+        log("✅ 界面确认：线索面板")
+
+        // 3) 上面按钮：有 NEW 才点 → 图4 → 点领取 → 自动回图3
+        if (hasNewBadge(DeviceConfig.CLUE_TOP_NEW_AREA)) {
+            log("上面按钮有 NEW → 点它进图4")
+            delay(200)
+            click(DeviceConfig.CLUE_TOP_BTN)
+            if (!ensureClueScreen("线索领取弹窗(图4)", 5000,
+                    "领取" to DeviceConfig.CLUE_RECEIVE_AREA)) return DailyState.DONE
+            delay(200)
+            clickOcrConfirmed("领取", DeviceConfig.CLUE_RECEIVE_AREA, DeviceConfig.CLUE_RECEIVE_BTN, timeoutMs = 3000)
+            delay(1500)
+            if (!ensureClueScreen("线索面板(图3)", 5000,
+                    "解锁线索" to DeviceConfig.CLUE_BOARD_UNLOCK_AREA,
+                    "快捷置入" to DeviceConfig.CLUE_BOARD_QUICK_AREA)) return DailyState.DONE
+        } else {
+            log("上面按钮没有 NEW，跳过")
+        }
+
+        // 4) 中间按钮：有 NEW 才点 → 图5 → 点全部收取 → 自动回图3
+        if (hasNewBadge(DeviceConfig.CLUE_MIDDLE_NEW_AREA)) {
+            log("中间按钮有 NEW → 点它进图5")
+            delay(200)
+            click(DeviceConfig.CLUE_MIDDLE_BTN)
+            if (!ensureClueScreen("接收线索页(图5)", 5000,
+                    "接收线索" to DeviceConfig.CLUE_RECEIVE_PAGE_AREA,
+                    "全部收取" to DeviceConfig.CLUE_TAKE_ALL_AREA)) return DailyState.DONE
+            delay(200)
+            clickOcrConfirmed("全部收取", DeviceConfig.CLUE_TAKE_ALL_AREA, DeviceConfig.CLUE_TAKE_ALL_BTN, timeoutMs = 3000)
+            delay(1500)
+            if (!ensureClueScreen("线索面板(图3)", 5000,
+                    "解锁线索" to DeviceConfig.CLUE_BOARD_UNLOCK_AREA,
+                    "快捷置入" to DeviceConfig.CLUE_BOARD_QUICK_AREA)) return DailyState.DONE
+        } else {
+            log("中间按钮没有 NEW，跳过")
+        }
+
+        // 5) 快捷置入：橙色才点
+        if (isOrangeInArea(DeviceConfig.CLUE_QUICK_INSERT_AREA)) {
+            log("快捷置入是橙色 → 点击")
+            delay(200)
+            click(DeviceConfig.CLUE_QUICK_INSERT_BTN)
+            delay(1500)
+        } else {
+            log("快捷置入是灰色（已置入过），跳过")
+        }
+
+        // 6) 解锁线索：亮白才点；不亮则点左上角<
+        if (averageBrightnessInArea(DeviceConfig.CLUE_UNLOCK_LIT_AREA) > 170) {
+            log("解锁线索亮着 → 点击")
+            delay(200)
+            click(DeviceConfig.CLUE_UNLOCK_BTN)
+            delay(1500)
+        } else {
+            log("解锁线索不亮 → 点左上角<返回")
+            delay(200)
+            click(DeviceConfig.NAV_BACK)
+            delay(1500)
+        }
+        if (!ensureClueScreen("会客室房间(图1)", 5000,
+                "收集中" to DeviceConfig.CLUE_ROOM_COLLECT_AREA,
+                "会客室" to DeviceConfig.CLUE_ROOM_TITLE_AREA)) return DailyState.DONE
+
+        log("✅ 线索收集完成")
         return DailyState.CLUE_EXCHANGE
     }
+
+    /** 点之前确认界面（线索收集专用提示语） */
+    private fun ensureClueScreen(desc: String, timeoutMs: Long, vararg features: Pair<String, DeviceConfig.PctRect>): Boolean {
+        if (waitForFeature(timeoutMs, *features)) {
+            log("✅ 界面确认：$desc")
+            return true
+        }
+        log("❌ 未检测到「$desc」界面，已停止（不盲点）")
+        if (isRunning) onError?.invoke("线索收集：未检测到「$desc」界面，已停止")
+        return false
+    }
+
+    /** 是否在线索面板（图3）：中下方「解锁线索」或右下「快捷置入」 */
+    private fun checkClueBoard(): Boolean =
+        checkOcrText("解锁线索", DeviceConfig.CLUE_BOARD_UNLOCK_AREA) != null ||
+            checkOcrText("快捷置入", DeviceConfig.CLUE_BOARD_QUICK_AREA) != null
+
+    /** 是否在线索交流活动页（图2） */
+    private fun checkClueEvent(): Boolean =
+        checkOcrText("线索交流活动", DeviceConfig.CLUE_EVENT_AREA) != null ||
+            checkOcrText("访问人数", DeviceConfig.CLUE_EVENT_AREA) != null
+
+    /** 区域里某类颜色的像素占比（截图一次） */
+    private fun colorRatioInArea(area: DeviceConfig.PctRect, pred: (Int, Int, Int) -> Boolean): Float {
+        val bmp = screenshot() ?: return 0f
+        val abs = screenToBmpRect(area, bmp)
+        var hit = 0
+        var total = 0
+        var y = abs.top.coerceAtLeast(0)
+        val bottom = abs.bottom.coerceAtMost(bmp.height)
+        while (y < bottom) {
+            var x = abs.left.coerceAtLeast(0)
+            val right = abs.right.coerceAtMost(bmp.width)
+            while (x < right) {
+                val c = bmp.getPixel(x, y)
+                val r = (c shr 16) and 0xFF
+                val g = (c shr 8) and 0xFF
+                val b = c and 0xFF
+                if (pred(r, g, b)) hit++
+                total++
+                x += 3
+            }
+            y += 3
+        }
+        bmp.recycle()
+        return if (total > 0) hit.toFloat() / total else 0f
+    }
+
+    /** 区域平均亮度（解锁线索亮/暗判定） */
+    private fun averageBrightnessInArea(area: DeviceConfig.PctRect): Int {
+        val bmp = screenshot() ?: return 0
+        val abs = screenToBmpRect(area, bmp)
+        var sum = 0L
+        var total = 0
+        var y = abs.top.coerceAtLeast(0)
+        val bottom = abs.bottom.coerceAtMost(bmp.height)
+        while (y < bottom) {
+            var x = abs.left.coerceAtLeast(0)
+            val right = abs.right.coerceAtMost(bmp.width)
+            while (x < right) {
+                val c = bmp.getPixel(x, y)
+                val r = (c shr 16) and 0xFF
+                val g = (c shr 8) and 0xFF
+                val b = c and 0xFF
+                sum += (r + g + b) / 3
+                total++
+                x += 3
+            }
+            y += 3
+        }
+        bmp.recycle()
+        return if (total > 0) (sum / total).toInt() else 0
+    }
+
+    /** NEW 标是深红色，区域内红色占比超过 20% 即认为带 NEW */
+    private fun hasNewBadge(area: DeviceConfig.PctRect): Boolean =
+        colorRatioInArea(area) { r, g, b -> r in 80..180 && g < 60 && b < 90 && r > g + 50 } > 0.2f
+
+    /** 快捷置入按钮是否为橙色 */
+    private fun isOrangeInArea(area: DeviceConfig.PctRect): Boolean =
+        colorRatioInArea(area) { r, g, b -> r > 170 && g in 60..160 && b < 80 } > 0.25f
     
     /**
      * ⑤ 好友线索交流 — v3.30 真机实测重写
@@ -2026,6 +2226,7 @@ class DailyRoutine(
                         DailyState.WAIT_WAKE -> handleWaitWake()
                         DailyState.CLEAR_POPUPS -> handleClearPopups()
                         DailyState.BASE_COLLECT -> handleBaseCollect()
+                        DailyState.CLUE_COLLECT -> handleClueCollect()
                         DailyState.CLUE_EXCHANGE -> handleClueExchange()
                         DailyState.FRIEND_VISIT -> handleFriendVisit()
                         DailyState.RECRUIT -> handleRecruit()
@@ -2096,6 +2297,7 @@ class DailyRoutine(
                     TestModule.ENTER_GAME -> runEnterGameModule()
                     TestModule.CLEAR_POPUPS -> runClearPopupsModule()
                     TestModule.BASE_COLLECT -> runBaseCollectModule()
+                    TestModule.CLUE_COLLECT -> runClueCollectModule()
                     TestModule.CLUE_EXCHANGE -> runClueExchangeModule()
                     TestModule.FRIEND_VISIT -> runFriendVisitModule()
                     TestModule.RECRUIT -> runRecruitModule()
@@ -2141,6 +2343,12 @@ class DailyRoutine(
         log("=== [测试] 清基建（请已在基建界面） ===")
         handleBaseCollect()
         onAction?.invoke(TestAction.ModuleDone(TestModule.BASE_COLLECT))
+    }
+    
+    private fun runClueCollectModule() {
+        log("=== [测试] 线索收集（请在会客室） ===")
+        handleClueCollect()
+        onAction?.invoke(TestAction.ModuleDone(TestModule.CLUE_COLLECT))
     }
     
     private fun runClueExchangeModule() {

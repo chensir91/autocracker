@@ -501,6 +501,69 @@ object DeviceConfig {
 
     /** 「周常任务」tab 点击坐标 ✅录制 */
     val MISSION_WEEKLY_TAB = PctCoord(56.4f, 6.6f)
+
+    // ============ 线索收集 (v3.55) ============
+    // 会客室房间(图1) 点「收集中」→ 可能图2(线索交流活动) 点< → 图3 线索面板
+    // → 上面按钮带 NEW: 图4 领取 → 回图3
+    // → 中间按钮带 NEW: 图5 全部收取 → 回图3
+    // → 快捷置入(橙色才点) → 解锁线索(亮才点；不亮则点<) → 回会客室
+
+    /** 图1 会客室房间「收集中」按钮（文件夹 + 4/10）坐标 */
+    val CLUE_ROOM_COLLECT_BTN = PctCoord(19.0f, 92.0f)
+
+    /** 图1「收集中」文字 OCR 区域 */
+    val CLUE_ROOM_COLLECT_AREA = PctRect(14f, 85f, 25f, 100f)
+
+    /** 图1 顶栏「会客室」标题 OCR 区域 */
+    val CLUE_ROOM_TITLE_AREA = PctRect(24f, 1f, 42f, 8f)
+
+    /** 图2 线索交流活动页特征区域（线索交流活动 / 访问人数） */
+    val CLUE_EVENT_AREA = PctRect(0f, 8f, 30f, 40f)
+
+    /** 图3 中下方「解锁线索」区域 */
+    val CLUE_BOARD_UNLOCK_AREA = PctRect(40f, 84f, 64f, 97f)
+
+    /** 图3 右下「快捷置入」区域 */
+    val CLUE_BOARD_QUICK_AREA = PctRect(86f, 84f, 100f, 97f)
+
+    /** 图3 右侧上面按钮（进图4） ✅截图测量 */
+    val CLUE_TOP_BTN = PctCoord(94.9f, 24.5f)
+
+    /** 图3 右侧中间按钮（进图5） ✅截图测量 */
+    val CLUE_MIDDLE_BTN = PctCoord(94.9f, 38.0f)
+
+    /** 上面按钮的 NEW 标记区域 */
+    val CLUE_TOP_NEW_AREA = PctRect(95.4f, 19.5f, 98.8f, 22.5f)
+
+    /** 中间按钮的 NEW 标记区域 */
+    val CLUE_MIDDLE_NEW_AREA = PctRect(95.4f, 32.5f, 98.8f, 35.5f)
+
+    /** 图4「领取」按钮 OCR 区域 */
+    val CLUE_RECEIVE_AREA = PctRect(50f, 72f, 70f, 88f)
+
+    /** 图4「领取」按钮点击坐标 ✅截图测量 */
+    val CLUE_RECEIVE_BTN = PctCoord(60.4f, 80.4f)
+
+    /** 图5「接收线索」标题区域 */
+    val CLUE_RECEIVE_PAGE_AREA = PctRect(70f, 0f, 92f, 12f)
+
+    /** 图5「全部收取」按钮 OCR 区域 */
+    val CLUE_TAKE_ALL_AREA = PctRect(70f, 88f, 95f, 100f)
+
+    /** 图5「全部收取」按钮点击坐标 ✅截图测量 */
+    val CLUE_TAKE_ALL_BTN = PctCoord(82.1f, 95.0f)
+
+    /** 图3 右下「快捷置入」点击坐标 ✅截图测量 */
+    val CLUE_QUICK_INSERT_BTN = PctCoord(93.5f, 90.8f)
+
+    /** 快捷置入橙色检测区域（橙色才点） */
+    val CLUE_QUICK_INSERT_AREA = PctRect(89f, 87f, 99f, 94.5f)
+
+    /** 图3 中下方「解锁线索」点击坐标 ✅截图测量 */
+    val CLUE_UNLOCK_BTN = PctCoord(52.6f, 90.2f)
+
+    /** 解锁线索亮/暗判定采样区域（亮白才点） */
+    val CLUE_UNLOCK_LIT_AREA = PctRect(45f, 86f, 60f, 94f)
     
     // ============ 识色规则 ============
     

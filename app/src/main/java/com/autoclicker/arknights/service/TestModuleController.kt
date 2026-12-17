@@ -125,6 +125,7 @@ internal fun FloatingWindowService.showTestModulePanel() {
         "进游戏" to DailyRoutine.TestModule.ENTER_GAME,
         "关弹窗" to DailyRoutine.TestModule.CLEAR_POPUPS,
         "清基建" to DailyRoutine.TestModule.BASE_COLLECT,
+        "线索收集" to DailyRoutine.TestModule.CLUE_COLLECT,
         "好友线索交流" to DailyRoutine.TestModule.FRIEND_VISIT,
         "公招" to DailyRoutine.TestModule.RECRUIT,
         "信用商店" to DailyRoutine.TestModule.CREDIT_SHOP,
@@ -353,6 +354,7 @@ private fun stateLabel(state: DailyRoutine.DailyState): String = when (state) {
     DailyRoutine.DailyState.WAIT_WAKE -> "开始唤醒"
     DailyRoutine.DailyState.CLEAR_POPUPS -> "清理弹窗"
     DailyRoutine.DailyState.BASE_COLLECT -> "基建收取"
+    DailyRoutine.DailyState.CLUE_COLLECT -> "线索收集"
     DailyRoutine.DailyState.CLUE_EXCHANGE -> "线索交流"
     DailyRoutine.DailyState.FRIEND_VISIT -> "好友访问"
     DailyRoutine.DailyState.RECRUIT -> "公开招募"
