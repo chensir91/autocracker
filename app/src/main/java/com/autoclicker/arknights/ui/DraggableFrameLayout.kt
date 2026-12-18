@@ -3,6 +3,7 @@ package com.autoclicker.arknights.ui
 import android.content.Context
 import android.util.AttributeSet
 import android.view.MotionEvent
+import android.view.View
 import android.widget.FrameLayout
 import android.view.WindowManager
 import android.util.Log
@@ -22,6 +23,10 @@ class DraggableFrameLayout @JvmOverloads constructor(
     private var isDragging = false
     private var dragThreshold = 10f // 移动超过这个距离才算拖动
 
+    /** 只有按在这个 View 上才开始拖动；为 null 时整块区域可拖（保持旧行为） */
+    var dragHandle: View? = null
+    private var touchStartedOnHandle = true
+
     // 回调接口
     var onDragStart: (() -> Unit)? = null
     var onDrag: ((dx: Float, dy: Float) -> Unit)? = null
@@ -34,8 +39,19 @@ class DraggableFrameLayout @JvmOverloads constructor(
                 lastX = ev.rawX
                 lastY = ev.rawY
                 isDragging = false
+                val handle = dragHandle
+                touchStartedOnHandle = if (handle == null) {
+                    true
+                } else {
+                    val loc = IntArray(2)
+                    handle.getLocationOnScreen(loc)
+                    ev.rawX >= loc[0] && ev.rawX <= loc[0] + handle.width &&
+                        ev.rawY >= loc[1] && ev.rawY <= loc[1] + handle.height
+                }
             }
             MotionEvent.ACTION_MOVE -> {
+                // 不是从拖动把手按下的（比如在滚动的列表里），交给子控件处理
+                if (!touchStartedOnHandle) return super.onInterceptTouchEvent(ev)
                 val dx = Math.abs(ev.rawX - lastX)
                 val dy = Math.abs(ev.rawY - lastY)
                 // 如果移动距离超过阈值，拦截触摸事件用于拖动

@@ -93,9 +93,12 @@ object DeviceConfig {
     /** 今日配给弹窗-黄色徽章搜索区域 (屏幕中央) ✅截图验证 */
     val DAILY_RATION_BADGE_AREA = PctRect(35f, 35f, 65f, 65f)
     
-    /** 「今日配给」文字的 OCR 搜索区域 —— 必须限定在中央弹窗内，
-     *  全屏搜索会误匹配到加载画面/状态栏的文字 */
-    val DAILY_RATION_OCR_AREA = PctRect(20f, 20f, 80f, 80f)
+    /** 「今日配给」标题的 OCR 搜索区域（v3.58 按截图收紧到标题处，
+     *  避免把测试状态栏/加载画面的文字误认成弹窗） */
+    val DAILY_RATION_OCR_AREA = PctRect(43f, 15f, 57f, 27f)
+
+    /** 游戏加载画面底部文字（「正在尝试…取得神经连接」） */
+    val LOADING_OCR_AREA = PctRect(30f, 74f, 70f, 86f)
     
     /** 今日配给弹窗-确认按钮(底部中心黑色圆形) ✅截图验证 */
     val DAILY_RATION_CONFIRM = PctCoord(50f, 82f)
@@ -125,11 +128,12 @@ object DeviceConfig {
      */
     val ORIGIN_STONE_EXCLUDE = PctRect(72f, 1f, 98f, 10f)
     
-    /** 弹窗确认按钮搜索区域（底部中心，今日配给等无X按钮弹窗的确认按钮） */
-    val POPUP_CONFIRM_SEARCH_AREA = PctRect(35f, 82f, 65f, 95f)
+    /** 弹窗确认按钮搜索区域（底部中心，今日配给等无X按钮弹窗的确认按钮）
+     *  v3.58 收紧到勾的位置，避开加载画面底部那行白字 */
+    val POPUP_CONFIRM_SEARCH_AREA = PctRect(42f, 88f, 60f, 97f)
     
     /** 弹窗确认按钮兜底点击位置 */
-    val POPUP_CONFIRM_FALLBACK = PctCoord(50f, 88f)
+    val POPUP_CONFIRM_FALLBACK = PctCoord(50f, 91f)
     
     // ============ 基建 ============
     

@@ -730,7 +730,7 @@ class DailyRoutine(
         }
         delay(300)
         clickAbs(startFound.first, startFound.second)
-        delay(2000)
+        delay(5000)
         return DailyState.WAIT_WAKE
     }
     
@@ -756,7 +756,7 @@ class DailyRoutine(
             log("⚠️ OCR未识别到'开始唤醒'，兜底点击")
             click(DeviceConfig.WAKE_CLICK)
         }
-        delay(2000)
+        delay(20000)
         return DailyState.CLEAR_POPUPS
     }
     
@@ -772,7 +772,10 @@ class DailyRoutine(
         log("=== 清理活动弹窗 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.CLEAR_POPUPS))
         
-        delay(2000) // 等弹窗完全加载
+        delay(500) // 等弹窗完全加载
+
+        // v3.58: 若还在游戏加载画面，先等加载完，避免把加载文字误认成弹窗
+        waitWhileLoading(90000)
 
         // v3.53: 右侧「任务」/「基建」卡片可见 = 已在主界面，不再清弹窗
         if (checkMainScreen()) {
@@ -801,8 +804,18 @@ class DailyRoutine(
         // v3.24: 涤墨作战图标和X长得像易误触，检测到"基建"文字即终止清弹窗
         var popupRound = 0
         while (isRunning && popupRound < 8) {
-            popupRound++
             checkPaused()
+
+            // v3.58: 加载画面期间不计轮次、不找 X（避免兜底盲点）
+            if (isLoadingScreen()) {
+                if (!waitWhileLoading(90000)) {
+                    log("⚠️ 加载画面等待超时，停止清弹窗")
+                    if (isRunning) onError?.invoke("清弹窗：等待加载超时")
+                    return DailyState.DONE
+                }
+                continue
+            }
+            popupRound++
 
             // v3.53: 右侧「任务」/「基建」卡片可见 = 已在主界面，直接停止清弹窗
             if (checkMainScreen()) {
@@ -877,7 +890,30 @@ class DailyRoutine(
             log("⚠️ 未识别到「基建」→ 固定坐标兜底")
             click(DeviceConfig.MAIN_BASE)
         }
-        delay(2000)
+        delay(6000)
+    }
+
+    /** 是否在游戏加载画面（底部「正在尝试…取得神经连接」） */
+    private fun isLoadingScreen(): Boolean {
+        return ocrBlocksCropped(DeviceConfig.LOADING_OCR_AREA).any {
+            ocrMatch(it.first, "正在尝试") || ocrMatch(it.first, "取得神经连接")
+        }
+    }
+
+    /** 等加载画面结束；超时返回 false */
+    private fun waitWhileLoading(timeoutMs: Long): Boolean {
+        var logged = false
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline && isRunning) {
+            checkPaused()
+            if (!isLoadingScreen()) return true
+            if (!logged) {
+                log("⏳ 游戏加载中，等待加载完成…")
+                logged = true
+            }
+            delay(1000)
+        }
+        return !isLoadingScreen()
     }
 
     /**
@@ -944,7 +980,7 @@ class DailyRoutine(
         log("=== 基建收取 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.BASE_COLLECT))
         
-        delay(1000)
+        delay(500)
         
         // Step 1: 点击右上角蓝底铃铛 → 展开底部快捷栏
         // v3.24修复: 点击后验证底部栏是否出现，未出现则重试
@@ -955,8 +991,8 @@ class DailyRoutine(
             
             var bellFound = checkColorInArea(DeviceConfig.BASE_BELL_AREA, DeviceConfig.COLOR_BASE_BELL)
             if (bellFound == null) {
-                // 可能界面刚加载完，等 5 秒再看一次
-                delay(5000)
+                // 可能界面刚加载完，等 3 秒再看一次
+                delay(3000)
                 bellFound = checkColorInArea(DeviceConfig.BASE_BELL_AREA, DeviceConfig.COLOR_BASE_BELL)
             }
             if (bellFound != null) {
@@ -968,7 +1004,7 @@ class DailyRoutine(
                 val centerY = (DeviceConfig.BASE_BELL_AREA.topPct + DeviceConfig.BASE_BELL_AREA.bottomPct) / 2
                 click(DeviceConfig.PctCoord(centerX, centerY))
             }
-            delay(1500)
+            delay(500)
             
             // 验证：底部是否出现蓝底按钮栏（颜色识别，比OCR可靠）
             val barVisible = checkColorDense(DeviceConfig.BASE_BOTTOM_BAR_AREA, DeviceConfig.COLOR_BASE_BELL, minDensity = 0.08f)
@@ -993,13 +1029,13 @@ class DailyRoutine(
             checkPaused()
 
             // 只在底栏第一格识别（点掉一个，下一个会滑进这一格）
-            val pos = waitForOcrText(name, DeviceConfig.BASE_BAR_FIRST_SLOT_AREA, timeoutMs = 6000, intervalMs = 800)
+            val pos = waitForOcrText(name, DeviceConfig.BASE_BAR_FIRST_SLOT_AREA, timeoutMs = 6000, intervalMs = 500)
             if (pos == null) {
                 log("⏭「$name」未出现，跳过")
                 continue
             }
             // 等缩进动画结束再点，否则会点到动画中途的位置
-            delay(1000)
+            delay(500)
             click(DeviceConfig.BASE_BAR_FIRST_ITEM)
             clicked++
             log("✅ 底部栏[$clicked] 点击「$name」")
@@ -1007,7 +1043,7 @@ class DailyRoutine(
 
             // 材料产出会弹「获得物资」，点底部栏原位置关闭
             if (name == "材料产出") {
-                delay(800)
+                delay(500)
                 log("📦 关闭「获得物资」弹窗")
                 click(DeviceConfig.BASE_BAR_FIRST_ITEM)
                 clicked++
@@ -1024,7 +1060,7 @@ class DailyRoutine(
             log("⚠️ 未识别到底部「线索」")
         }
 
-        delay(1000)
+        delay(500)
         val meetingFound = checkOcrText("会客室", DeviceConfig.BASE_MEETING_ROOM_OCR_AREA)
         if (meetingFound != null) {
             log("✅ 找到'会客室' → 点击 (${meetingFound.first}, ${meetingFound.second})")
@@ -1033,7 +1069,7 @@ class DailyRoutine(
             log("⚠️ OCR未找到'会客室'，兜底点击固定位置")
             click(DeviceConfig.BASE_MEETING_ROOM)
         }
-        delay(2000)
+        delay(1000)
         
         return DailyState.CLUE_COLLECT
     }
@@ -1055,7 +1091,7 @@ class DailyRoutine(
         delay(300)
 
         // 0) 确认在会客室房间（图1）
-        if (!ensureClueScreen("会客室房间", 4000,
+        if (!ensureClueScreen("会客室房间", 1000,
                 "收集中" to DeviceConfig.CLUE_ROOM_COLLECT_AREA,
                 "会客室" to DeviceConfig.CLUE_ROOM_TITLE_AREA)) return DailyState.DONE
 
@@ -1491,7 +1527,7 @@ class DailyRoutine(
             }
             log("✅ 点击「聘用候选人」(${target.first}, ${target.second})")
             clickAbs(target.first, target.second)
-            delay(2500)
+            delay(500)
 
             // 结算动画 → 右上角 SKIP
             val skip = waitForOcrText("SKIP", DeviceConfig.RECRUIT_SKIP_AREA, timeoutMs = 5000, intervalMs = 300)
@@ -1503,7 +1539,7 @@ class DailyRoutine(
             }
             delay(3000)
             click(DeviceConfig.RECRUIT_RESULT_CENTER)
-            delay(1500)
+            delay(500)
         }
     }
 
@@ -1524,7 +1560,7 @@ class DailyRoutine(
         }
         log("✅ 第 $index 位：点击「开始招募干员」(${target.first}, ${target.second})")
         clickAbs(target.first, target.second)
-        delay(1500)
+        delay(500)
 
         // 标签循环：有特殊标签就选，否则刷新，最多刷 3 次
         var refreshUsed = 0
@@ -1547,10 +1583,10 @@ class DailyRoutine(
 
         // 招募时限：点「01」下方下箭头 → 直接跳到 09:00:00
         click(DeviceConfig.RECRUIT_HOUR_DOWN)
-        delay(600)
+        delay(500)
         // 右下角蓝色带勾确认
         click(DeviceConfig.RECRUIT_CONFIRM_BTN)
-        delay(1500)
+        delay(500)
 
         log("✅ 第 $index 位招募已开始")
         return true
@@ -1678,7 +1714,7 @@ class DailyRoutine(
             log("⚠️ 未识别到「收取信用」→ 固定坐标兜底")
             click(DeviceConfig.CREDIT_COLLECT_BTN)
         }
-        delay(1800)
+        delay(1000)
 
         if (waitAndDismissObtainPopup(3000)) {
             log("✅ 已点掉获得信用弹窗")

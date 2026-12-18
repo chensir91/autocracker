@@ -89,9 +89,25 @@ internal fun FloatingWindowService.showTestModulePanel() {
         setPadding(16, 16, 16, 16)
     }
     
-    // 创建内容布局
+    // 创建内容布局（放进 ScrollView，横屏时高度不够可以滚动）
     val contentLayout = android.widget.LinearLayout(this).apply {
         orientation = android.widget.LinearLayout.VERTICAL
+        layoutParams = android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    // 根布局：标题栏固定在上面（作为拖动把手），下面是可滚动的模块列表
+    val rootLayout = android.widget.LinearLayout(this).apply {
+        orientation = android.widget.LinearLayout.VERTICAL
+    }
+    val scrollView = android.widget.ScrollView(this).apply {
+        layoutParams = android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        addView(contentLayout)
     }
     
     // 标题栏
@@ -118,7 +134,8 @@ internal fun FloatingWindowService.showTestModulePanel() {
     
     titleBar.addView(titleText)
     titleBar.addView(closeBtn)
-    contentLayout.addView(titleBar)
+    rootLayout.addView(titleBar)
+    rootLayout.addView(scrollView)
     
     // 模块按钮列表
     val modules = listOf(
@@ -178,7 +195,12 @@ internal fun FloatingWindowService.showTestModulePanel() {
         contentLayout.addView(btn)
     }
     
-    panelContainer.addView(contentLayout)
+    panelContainer.addView(rootLayout, android.widget.FrameLayout.LayoutParams(
+        android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+    ))
+    // v3.58: 只有从标题栏按下才能拖动，内容区留给 ScrollView 滚动
+    panelContainer.dragHandle = titleBar
     
     // 设置拖动支持
     panelContainer.onDrag = { dx, dy ->
@@ -196,6 +218,7 @@ internal fun FloatingWindowService.showTestModulePanel() {
     val screenWidth = displayMetrics.widthPixels
     val screenHeight = displayMetrics.heightPixels
     
+    val isLandscape = displayMetrics.widthPixels > displayMetrics.heightPixels
     testModulePanelParams = WindowManager.LayoutParams(
         panelWidth,
         panelHeight,
@@ -205,7 +228,8 @@ internal fun FloatingWindowService.showTestModulePanel() {
     ).apply {
         gravity = Gravity.CENTER
         x = 0
-        y = -screenHeight / 4  // 稍微偏上
+        // v3.58: 横屏面板会占满可用高度，不再上移，避免标题被顶出屏幕
+        y = if (isLandscape) 0 else -screenHeight / 4
     }
     
     try {
