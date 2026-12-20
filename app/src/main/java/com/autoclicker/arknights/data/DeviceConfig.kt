@@ -557,6 +557,9 @@ object DeviceConfig {
     /** 图5「全部收取」按钮点击坐标 ✅截图测量 */
     val CLUE_TAKE_ALL_BTN = PctCoord(82.1f, 95.0f)
 
+    /** 全部收取后点屏幕中心返回（v3.60） */
+    val CLUE_RETURN_CENTER = PctCoord(50f, 50f)
+
     /** 图3 右下「快捷置入」点击坐标 ✅截图测量 */
     val CLUE_QUICK_INSERT_BTN = PctCoord(93.5f, 90.8f)
 

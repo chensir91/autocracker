@@ -840,6 +840,12 @@ class DailyRoutine(
                 if (popupRound >= 3) {
                     log("⚠️ 连续3轮识别不到X → 改用固定坐标兜底")
                     for ((i, area) in DeviceConfig.POPUP_X_AREAS.withIndex()) {
+                        // v3.60: 每次点 X 前先检测主界面（高优先级）
+                        if (checkMainScreen()) {
+                            log("✅ 点X前检测到主界面 → 点基建进入基建")
+                            enterBase()
+                            return DailyState.BASE_COLLECT
+                        }
                         val cx = (area.leftPct + area.rightPct) / 2f
                         val cy = (area.topPct + area.bottomPct) / 2f
                         log("  → 兜底点击X位置${i + 1} (${"%.1f".format(cx)}%, ${"%.1f".format(cy)}%)")
@@ -866,6 +872,12 @@ class DailyRoutine(
             }
             
             for ((idx, xFound) in xPositions.withIndex()) {
+                // v3.60: 每次点 X 前先检测主界面（高优先级），是则点基建进基建模块
+                if (checkMainScreen()) {
+                    log("✅ 点X前检测到主界面 → 点基建进入基建")
+                    enterBase()
+                    return DailyState.BASE_COLLECT
+                }
                 log("✅ 第${popupRound}轮找到X(${idx+1}) → 点击 (${xFound.first}, ${xFound.second})")
                 clickAbs(xFound.first, xFound.second)
                 delay(1000)
@@ -1153,6 +1165,11 @@ class DailyRoutine(
                     "全部收取" to DeviceConfig.CLUE_TAKE_ALL_AREA)) return DailyState.DONE
             delay(200)
             clickOcrConfirmed("全部收取", DeviceConfig.CLUE_TAKE_ALL_AREA, DeviceConfig.CLUE_TAKE_ALL_BTN, timeoutMs = 3000)
+            delay(1500)
+            // v3.60: 全部收取后先点屏幕中心返回，再回图3
+            log("点屏幕中心返回")
+            delay(200)
+            click(DeviceConfig.CLUE_RETURN_CENTER)
             delay(1500)
             if (!ensureClueScreen("线索面板(图3)", 5000,
                     "解锁线索" to DeviceConfig.CLUE_BOARD_UNLOCK_AREA,
