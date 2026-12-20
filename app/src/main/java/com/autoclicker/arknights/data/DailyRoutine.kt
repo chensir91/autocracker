@@ -1191,9 +1191,9 @@ class DailyRoutine(
         return DailyState.CLUE_EXCHANGE
     }
 
-    /** 点之前确认界面（线索收集专用提示语） */
+    /** 点之前确认界面（线索收集专用提示语）；识别不到继续识别最多 30 秒 */
     private fun ensureClueScreen(desc: String, timeoutMs: Long, vararg features: Pair<String, DeviceConfig.PctRect>): Boolean {
-        if (waitForFeature(timeoutMs, *features)) {
+        if (waitForFeature(maxOf(timeoutMs, 30000L), *features)) {
             log("✅ 界面确认：$desc")
             return true
         }
@@ -1440,7 +1440,7 @@ class DailyRoutine(
 
     /** 从导航栏进入公开招募 */
     private fun openRecruitFromNav() {
-        clickOcrConfirmed("公开招募", DeviceConfig.NAV_RECRUIT_OCR_AREA, DeviceConfig.NAV_RECRUIT, timeoutMs = 8000)
+        clickOcrConfirmed("公开招募", DeviceConfig.NAV_RECRUIT_OCR_AREA, DeviceConfig.NAV_RECRUIT, timeoutMs = 30000)
         delay(2000)
     }
 
@@ -1488,7 +1488,8 @@ class DailyRoutine(
      * 最多等 5 秒，找不到就返回 false
      */
     private fun waitRecruitScreen(): Boolean {
-        val deadline = System.currentTimeMillis() + 6000
+        // v3.59: 进公招时页面可能还在加载，不急着中止，最多等 30 秒
+        val deadline = System.currentTimeMillis() + 30000
         while (System.currentTimeMillis() < deadline && isRunning) {
             checkPaused()
             // 只认列表页独有的特征，避免顶部导航栏的「公开招募」误判
@@ -1691,7 +1692,7 @@ class DailyRoutine(
     }
 
     /** 等信用交易所界面出现（右下角「库存更新倒计时」或左下角「干员解锁进度」） */
-    private fun waitCreditShopScreen(timeoutMs: Long = 8000): Boolean {
+    private fun waitCreditShopScreen(timeoutMs: Long = 30000): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline && isRunning) {
             checkPaused()
@@ -1981,9 +1982,9 @@ class DailyRoutine(
         return false
     }
 
-    /** 点之前确认当前界面；看不到特征就报错并停住，绝不盲点 */
+    /** 点之前确认当前界面；看不到特征不马上中止，继续识别最多 30 秒 */
     private fun ensureScreen(desc: String, timeoutMs: Long, vararg features: Pair<String, DeviceConfig.PctRect>): Boolean {
-        if (waitForFeature(timeoutMs, *features)) {
+        if (waitForFeature(maxOf(timeoutMs, 30000L), *features)) {
             log("✅ 界面确认：$desc")
             return true
         }
@@ -2190,7 +2191,7 @@ class DailyRoutine(
         // 3) 切到周常任务 tab
         log("切到周常任务")
         delay(200)
-        if (!clickOcrConfirmed("周常任务", DeviceConfig.MISSION_TAB_OCR_AREA, DeviceConfig.MISSION_WEEKLY_TAB, timeoutMs = 5000)) {
+        if (!clickOcrConfirmed("周常任务", DeviceConfig.MISSION_TAB_OCR_AREA, DeviceConfig.MISSION_WEEKLY_TAB, timeoutMs = 30000)) {
             log("❌ 没找到「周常任务」tab，已停止")
             if (isRunning) onError?.invoke("领任务：没找到周常任务 tab")
             return DailyState.DONE
