@@ -29,7 +29,6 @@ import com.autoclicker.arknights.R
 import com.autoclicker.arknights.data.ClickPoint
 import com.autoclicker.arknights.data.ClickScheme
 import com.autoclicker.arknights.data.OperationType
-import com.autoclicker.arknights.data.PresetSchemes
 import com.autoclicker.arknights.data.SettingsManager
 import com.autoclicker.arknights.databinding.ActivityMainBinding
 import com.autoclicker.arknights.service.AutoClickAccessibilityService
@@ -562,8 +561,7 @@ class MainActivity : AppCompatActivity() {
         val rvSchemes = dialogView.findViewById<RecyclerView>(R.id.rvSchemes)
         val tvEmptyHint = dialogView.findViewById<android.widget.TextView>(R.id.tvEmptyHint)
         
-        // 获取分辨率和我的方案
-        val (screenWidth, screenHeight) = settingsManager.getResolution()
+        // 我的方案
         val mySchemes = settingsManager.getAllSchemes()
         
         // 创建对话框
@@ -571,13 +569,6 @@ class MainActivity : AppCompatActivity() {
             .setView(dialogView)
             .setNegativeButton(getString(R.string.cancel), null)
             .create()
-        
-        // 速度模式选择
-        val rgSpeedMode = dialogView.findViewById<android.widget.RadioGroup>(R.id.rgSpeedMode)
-        var speedMode = "normal"
-        rgSpeedMode.setOnCheckedChangeListener { _, checkedId ->
-            speedMode = if (checkedId == R.id.rbFast) "fast" else "normal"
-        }
         
         // 我的方案适配器
         val myAdapter = SchemeAdapter(
@@ -623,21 +614,15 @@ class MainActivity : AppCompatActivity() {
             override fun onTabReselected(tab: TabLayout.Tab?) {}
         })
         
-        // 加载日常方案按钮
+        // 启动：关闭弹窗，显示完整日常悬浮条（在游戏里再点悬浮条上的「启动」）
         btnLoadDaily.setOnClickListener {
-            val scheme = PresetSchemes.buildDailyScheme(listOf("daily"), screenWidth, screenHeight, speedMode)
-            if (scheme.points.isEmpty()) {
-                Toast.makeText(this@MainActivity, "方案没有有效的点击点位", Toast.LENGTH_SHORT).show()
+            val service = floatingService
+            if (service == null) {
+                Toast.makeText(this@MainActivity, "悬浮窗服务未启动，请先开启无障碍服务", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            
-            floatingService?.loadScheme(scheme)
-            refreshPointList()
-            val clickCount = scheme.points.count { it.type != OperationType.WAIT }
-            Toast.makeText(this@MainActivity, 
-                "已加载日常方案，共${clickCount}个点击步骤", 
-                Toast.LENGTH_SHORT).show()
             dialog.dismiss()
+            service.showFullDailyBar()
         }
         
         dialog.show()

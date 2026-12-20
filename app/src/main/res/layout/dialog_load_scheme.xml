@@ -37,7 +37,7 @@
             android:text="我的方案" />
     </com.google.android.material.tabs.TabLayout>
 
-    <!-- 预设方案：完整日常 v2.0 -->
+    <!-- 预设方案：完整日常说明 + 启动 -->
     <LinearLayout
         android:id="@+id/layoutDailyScheme"
         android:layout_width="match_parent"
@@ -45,83 +45,78 @@
         android:orientation="vertical"
         android:layout_marginTop="12dp"
         android:visibility="visible">
-        
-        <!-- 完整日常方案 -->
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="完整日常 v2.0"
+            android:text="完整日常"
             android:textColor="@color/text_primary"
             android:textSize="16sp"
             android:textStyle="bold" />
-        
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="基建收菜 → 线索交流 → 信用商店+公招 → 刷1-7 → 领取任务"
+            android:text="进游戏 → 关弹窗 → 清基建 → 线索收集 → 好友线索交流 → 好友访问 → 公招 → 信用商店 → 刷1-7 → 领任务"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
-        
-        <!-- 速度模式选择 -->
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="速度模式"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
-        
-        <RadioGroup
-            android:id="@+id/rgSpeedMode"
+            android:layout_marginTop="16dp"
+            android:text="使用方法"
+            android:textColor="@color/text_primary"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginTop="4dp">
-            
-            <RadioButton
-                android:id="@+id/rbNormal"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="标准模式"
-                android:textColor="@color/text_primary"
-                android:checked="true" />
-            
-            <RadioButton
-                android:id="@+id/rbFast"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="快速模式"
-                android:textColor="@color/text_primary" />
-        </RadioGroup>
-        
+            android:layout_marginTop="6dp"
+            android:text="1. 打开无障碍服务，游戏停在 START 界面"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="快速模式会缩短截图检测间隔，提高执行速度"
+            android:text="2. 点下面「启动」，会多出一个悬浮条"
             android:textColor="@color/text_secondary"
-            android:textSize="10sp" />
-        
-        <!-- 提示信息 -->
+            android:textSize="12sp" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:padding="8dp"
-            android:background="#FFF3E0"
-            android:text="注意：坐标和颜色为占位值，需要在设备上校准"
-            android:textColor="#E65100"
-            android:textSize="11sp" />
-        
+            android:layout_marginTop="4dp"
+            android:text="3. 到游戏里点悬浮条上的「启动」开始，按钮会变成「停止」"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="4. 点「隐藏」可收起悬浮条，流程继续跑"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="5. 要停止：点主悬浮窗或主界面的「停止」"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
         <Button
             android:id="@+id/btnLoadDailyScheme"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="加载完整日常"
+            android:layout_marginTop="16dp"
+            android:text="启动"
             android:textColor="@android:color/white"
             android:backgroundTint="@color/primary" />
     </LinearLayout>

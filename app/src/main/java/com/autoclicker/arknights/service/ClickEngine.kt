@@ -355,7 +355,12 @@ internal fun FloatingWindowService.stop() {
         dailyRoutine?.stop()
         dailyRoutine = null
         isTestRunning = false
-        hideTestStatusBar()
+        if (fullDailyRunUsesBar) {
+            fullDailyRunUsesBar = false
+            resetFullDailyBarToIdle()
+        } else {
+            hideTestStatusBar()
+        }
         hideTestClickMarker()
         updateButtonStates()
     }

@@ -106,6 +106,9 @@ class FloatingWindowService : Service() {
     internal var testModulePanelParams: WindowManager.LayoutParams? = null
     internal var testStatusBar: View? = null  // 测试状态栏
     internal var testStatusBarParams: WindowManager.LayoutParams? = null
+    internal var fullDailyBar: View? = null  // 完整日常悬浮条（未启动时带「启动」）
+    internal var fullDailyBarParams: WindowManager.LayoutParams? = null
+    internal var fullDailyRunUsesBar = false  // 当前这轮完整日常是不是从这个悬浮条启动的
     internal var testClickMarker: View? = null  // 红色点击标记
     internal var testClickMarkerParams: WindowManager.LayoutParams? = null
     internal var dailyRoutine: DailyRoutine? = null  // 当前的测试运行实例

@@ -261,7 +261,14 @@ internal fun FloatingWindowService.hideTestModulePanel() {
  * 启动测试模块
  */
 internal fun FloatingWindowService.startTestModule(module: DailyRoutine.TestModule) {
+    if (isTestRunning) {
+        Toast.makeText(this, "已有流程在跑，请先停止", Toast.LENGTH_SHORT).show()
+        return
+    }
+    // 空闲的完整日常悬浮条先收起来，避免两条框叠着
+    if (fullDailyBar != null) hideFullDailyBar()
     val routine = setupDailyRoutine(module.name) ?: return
+    fullDailyRunUsesBar = false
     showTestStatusBar(module.name)
     routine.startModule(module)
 }
@@ -276,10 +283,185 @@ internal fun FloatingWindowService.startFullDaily() {
         Toast.makeText(this, "已有流程在跑，请先停止", Toast.LENGTH_SHORT).show()
         return
     }
+    if (fullDailyBar != null) hideFullDailyBar()
     val routine = setupDailyRoutine("完整日常") ?: return
+    fullDailyRunUsesBar = false
     showTestStatusBar("完整日常")
     Toast.makeText(this, "开始执行完整日常", Toast.LENGTH_SHORT).show()
     routine.start()
+}
+
+/**
+ * 显示「完整日常」悬浮条（未启动状态）。
+ * 点「启动」开始完整日常，按钮变「停止」；点「隐藏」移除这条框，流程继续。
+ */
+@SuppressLint("InflateParams")
+internal fun FloatingWindowService.showFullDailyBar() {
+    if (fullDailyBar != null) return
+    if (isTestRunning) {
+        Toast.makeText(this, "已有流程在跑，请先停止", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+    } else {
+        @Suppress("DEPRECATION")
+        WindowManager.LayoutParams.TYPE_PHONE
+    }
+    val screenWidth = ScreenUtils.realSize(this).first
+    val screenHeight = ScreenUtils.realSize(this).second
+
+    val bar = android.widget.LinearLayout(this).apply {
+        orientation = android.widget.LinearLayout.VERTICAL
+        setBackgroundColor(android.graphics.Color.argb(200, 25, 25, 25))
+        setPadding(16, 8, 16, 8)
+    }
+    val actionText = android.widget.TextView(this).apply {
+        id = android.R.id.text1
+        text = "完整日常"
+        setTextColor(android.graphics.Color.WHITE)
+        textSize = 14f
+        maxLines = 2
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+    bar.addView(actionText, android.widget.LinearLayout.LayoutParams(
+        android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+    ))
+
+    val bottomRow = android.widget.LinearLayout(this).apply {
+        orientation = android.widget.LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        setPadding(0, 4, 0, 0)
+    }
+    val stateText = android.widget.TextView(this).apply {
+        id = android.R.id.text2
+        text = "请在明日方舟进入界面启动"
+        setTextColor(android.graphics.Color.argb(220, 120, 220, 120))
+        textSize = 12f
+        layoutParams = android.widget.LinearLayout.LayoutParams(
+            0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+        )
+    }
+    val mainBtn = android.widget.TextView(this).apply {
+        id = android.R.id.button1
+        text = "■ 启动"
+        setTextColor(android.graphics.Color.WHITE)
+        textSize = 13f
+        setPadding(24, 6, 24, 6)
+        setBackgroundColor(android.graphics.Color.argb(230, 60, 160, 80))
+    }
+    mainBtn.setOnClickListener {
+        if (isTestRunning) stop() else startFullDailyFromBar()
+    }
+    val hideBtn = android.widget.TextView(this).apply {
+        text = "隐藏"
+        setTextColor(android.graphics.Color.WHITE)
+        textSize = 13f
+        setPadding(18, 6, 18, 6)
+        setBackgroundColor(android.graphics.Color.argb(230, 95, 95, 95))
+    }
+    hideBtn.setOnClickListener { hideFullDailyBar() }
+
+    bottomRow.addView(stateText)
+    bottomRow.addView(mainBtn)
+    bottomRow.addView(hideBtn, android.widget.LinearLayout.LayoutParams(
+        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+    ).apply { leftMargin = (10 * resources.displayMetrics.density).toInt() })
+    bar.addView(bottomRow)
+
+    val barWidth = (screenWidth * 0.62f).toInt()
+    val params = WindowManager.LayoutParams(
+        barWidth,
+        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+        windowType,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        x = 0
+        y = 0
+    }
+
+    // 拖动：按住框体空白处移动，限制在屏幕内
+    var downRawX = 0f
+    var downRawY = 0f
+    var startX = 0
+    var startY = 0
+    bar.setOnTouchListener { _, event ->
+        when (event.action) {
+            MotionEvent.ACTION_DOWN -> {
+                downRawX = event.rawX
+                downRawY = event.rawY
+                startX = params.x
+                startY = params.y
+                true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val maxX = (screenWidth - barWidth).coerceAtLeast(0)
+                val maxY = (screenHeight - bar.height).coerceAtLeast(0)
+                params.x = (startX + (event.rawX - downRawX).toInt()).coerceIn(0, maxX)
+                params.y = (startY + (event.rawY - downRawY).toInt()).coerceIn(0, maxY)
+                try {
+                    windowManager.updateViewLayout(bar, params)
+                } catch (_: Exception) {}
+                true
+            }
+            else -> false
+        }
+    }
+
+    try {
+        windowManager.addView(bar, params)
+        fullDailyBar = bar
+        fullDailyBarParams = params
+    } catch (e: Exception) {
+        Log.e(FloatingWindowService.TAG, "Error showing full daily bar", e)
+    }
+}
+
+/** 完整日常悬浮条上的「启动」：开始完整日常并把按钮变「停止」 */
+private fun FloatingWindowService.startFullDailyFromBar() {
+    if (isTestRunning) return
+    val routine = setupDailyRoutine("完整日常") ?: return
+    fullDailyRunUsesBar = true
+    setFullDailyBarRunning(true)
+    Toast.makeText(this, "开始执行完整日常", Toast.LENGTH_SHORT).show()
+    routine.start()
+}
+
+/** 切换悬浮条按钮显示：false=启动(绿) / true=停止(红) */
+internal fun FloatingWindowService.setFullDailyBarRunning(running: Boolean) {
+    val btn = fullDailyBar?.findViewById<android.widget.TextView>(android.R.id.button1) ?: return
+    if (running) {
+        btn.text = "■ 停止"
+        btn.setBackgroundColor(android.graphics.Color.argb(230, 200, 50, 50))
+    } else {
+        btn.text = "■ 启动"
+        btn.setBackgroundColor(android.graphics.Color.argb(230, 60, 160, 80))
+    }
+}
+
+/** 一轮完整日常结束后，悬浮条回到未启动状态（框还在就重置，隐藏了就不管） */
+internal fun FloatingWindowService.resetFullDailyBarToIdle() {
+    val bar = fullDailyBar ?: return
+    bar.findViewById<android.widget.TextView>(android.R.id.text1)?.text = "完整日常"
+    bar.findViewById<android.widget.TextView>(android.R.id.text2)?.text = "请在明日方舟进入界面启动"
+    setFullDailyBarRunning(false)
+}
+
+/** 隐藏完整日常悬浮条（只移除这条框，不停止流程） */
+internal fun FloatingWindowService.hideFullDailyBar() {
+    fullDailyBar?.let {
+        try {
+            windowManager.removeView(it)
+        } catch (e: Exception) {
+            Log.w(FloatingWindowService.TAG, "Error removing full daily bar", e)
+        }
+    }
+    fullDailyBar = null
+    fullDailyBarParams = null
 }
 
 
@@ -366,7 +548,12 @@ private fun FloatingWindowService.finishDailyRun(finalText: String = "已结束"
     updateButtonStates()
     dailyRoutine = null
     handler.postDelayed({
-        hideTestStatusBar()
+        if (fullDailyRunUsesBar) {
+            fullDailyRunUsesBar = false
+            resetFullDailyBarToIdle()
+        } else {
+            hideTestStatusBar()
+        }
         hideTestClickMarker()
     }, 2500)
 }
@@ -453,9 +640,23 @@ internal fun FloatingWindowService.showTestStatusBar(moduleName: String) {
     stopBtn.setOnClickListener {
         stop()   // 内部会停掉 DailyRoutine 并清理，见 ClickEngine
     }
+
+    // v3.60: 隐藏按钮 —— 只移除这条框，流程继续跑（停止用主悬浮窗/主界面）
+    val hideBtn = android.widget.TextView(this).apply {
+        text = "隐藏"
+        setTextColor(android.graphics.Color.WHITE)
+        textSize = 13f
+        setPadding(18, 6, 18, 6)
+        setBackgroundColor(android.graphics.Color.argb(230, 95, 95, 95))
+    }
+    hideBtn.setOnClickListener { hideTestStatusBar() }
     
     bottomRow.addView(stateText)
     bottomRow.addView(stopBtn)
+    bottomRow.addView(hideBtn, android.widget.LinearLayout.LayoutParams(
+        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+    ).apply { leftMargin = (10 * resources.displayMetrics.density).toInt() })
     statusBar.addView(bottomRow)
     
     val screenHeight = ScreenUtils.realSize(this).second
@@ -521,10 +722,22 @@ internal fun FloatingWindowService.updateTestStatusBar(
     actionText: String?,
     stateName: String? = null
 ) {
-    testStatusBar?.let { bar ->
+    updateStatusBarTexts(testStatusBar, clickX, clickY, actionText, stateName)
+    // 完整日常走的是自己的悬浮条，同一套回调也更新它
+    updateStatusBarTexts(fullDailyBar, clickX, clickY, actionText, stateName)
+}
+
+private fun updateStatusBarTexts(
+    bar: View?,
+    clickX: Int?,
+    clickY: Int?,
+    actionText: String?,
+    stateName: String?
+) {
+    bar?.let {
         val actionTv = bar.findViewById<android.widget.TextView>(android.R.id.text1)
         val stateTv = bar.findViewById<android.widget.TextView>(android.R.id.text2)
-        
+
         when {
             clickX != null && clickY != null -> actionTv?.text = "点击($clickX, $clickY)"
             actionText != null -> actionTv?.text = actionText
