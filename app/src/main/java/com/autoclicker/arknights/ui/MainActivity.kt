@@ -38,6 +38,7 @@ import com.autoclicker.arknights.service.togglePause
 import com.autoclicker.arknights.service.stop
 import com.autoclicker.arknights.service.showMiniWindowIfHidden
 import com.autoclicker.arknights.service.toggleRecording
+import com.autoclicker.arknights.service.showFullDailyBar
 import com.autoclicker.arknights.util.PermissionUtils
 import com.autoclicker.arknights.util.ScreenUtils
 import com.google.android.material.tabs.TabLayout
