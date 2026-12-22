@@ -77,7 +77,7 @@ class SchemeAdapter(
     /**
      * 更新方案列表
      */
-    fun updateSchemes(newSchemes: List<ClickScheme>) {
+    fun updateSchemes(newSchemes: List<FlowScheme>) {
         schemes = newSchemes
         notifyDataSetChanged()
     }
