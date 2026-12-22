@@ -445,8 +445,8 @@
   }
 
   function flowToBlockly(blocks) {
-    if (!blocks || !blocks.length) return { languageVersion: 0, blocks: [] };
-    return { languageVersion: 0, blocks: blocks.map(flowToBlocklyBlock) };
+    var list = (blocks || []).map(flowToBlocklyBlock);
+    return { blocks: { languageVersion: 0, blocks: list } };
   }
 
   function flowToBlocklyBlock(b) {
