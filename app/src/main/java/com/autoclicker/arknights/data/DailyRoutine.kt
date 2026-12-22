@@ -722,6 +722,7 @@ class DailyRoutine(
     private fun handleWaitStart(): DailyState {
         log("=== 等待START界面 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.WAIT_START))
+        moduleFlowOverride("ENTER_GAME")?.let { return runModuleFlow(it, "ENTER_GAME") }
         
         val startFound = waitForColorInArea(DeviceConfig.START_SEARCH_AREA, DeviceConfig.COLOR_START_YELLOW, timeoutMs = 60000)
         if (startFound == null) {
@@ -771,6 +772,7 @@ class DailyRoutine(
     private fun handleClearPopups(): DailyState {
         log("=== 清理活动弹窗 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.CLEAR_POPUPS))
+        moduleFlowOverride("CLEAR_POPUPS")?.let { return runModuleFlow(it, "CLEAR_POPUPS") }
         
         delay(500) // 等弹窗完全加载
 
@@ -991,6 +993,7 @@ class DailyRoutine(
     private fun handleBaseCollect(): DailyState {
         log("=== 基建收取 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.BASE_COLLECT))
+        moduleFlowOverride("BASE_COLLECT")?.let { return runModuleFlow(it, "BASE_COLLECT") }
         
         delay(500)
         
@@ -1100,6 +1103,7 @@ class DailyRoutine(
     private fun handleClueCollect(): DailyState {
         log("=== 线索收集 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.CLUE_COLLECT))
+        moduleFlowOverride("CLUE_COLLECT")?.let { return runModuleFlow(it, "CLUE_COLLECT") }
         delay(300)
 
         // 0) 确认在会客室房间（图1）
@@ -1303,6 +1307,7 @@ class DailyRoutine(
     private fun handleClueExchange(): DailyState {
         log("=== 好友线索交流 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.CLUE_EXCHANGE))
+        moduleFlowOverride("CLUE_EXCHANGE")?.let { return runModuleFlow(it, "CLUE_EXCHANGE") }
         delay(800)
 
         // Step 1: 会客室左下角「好友」
@@ -1346,6 +1351,7 @@ class DailyRoutine(
     private fun handleFriendVisit(): DailyState {
         log("=== 好友访问 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.FRIEND_VISIT))
+        moduleFlowOverride("FRIEND_VISIT")?.let { return runModuleFlow(it, "FRIEND_VISIT") }
 
         val visits = doFriendVisits()
 
@@ -1470,6 +1476,7 @@ class DailyRoutine(
     private fun handleRecruit(): DailyState {
         log("=== 公招 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.RECRUIT))
+        moduleFlowOverride("RECRUIT")?.let { return runModuleFlow(it, "RECRUIT") }
         delay(800)
 
         doRecruit()
@@ -1623,6 +1630,7 @@ class DailyRoutine(
     private fun handleCreditShop(): DailyState {
         log("=== 信用商店 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.CREDIT_SHOP))
+        moduleFlowOverride("CREDIT_SHOP")?.let { return runModuleFlow(it, "CREDIT_SHOP") }
 
         if (!enterCreditShop()) {
             if (isRunning) onError?.invoke("未进入信用交易所，请先站在公开招募列表页")
@@ -2049,6 +2057,7 @@ class DailyRoutine(
     private fun handleBattle17(): DailyState {
         log("=== 刷1-7 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.BATTLE_1_7))
+        moduleFlowOverride("BATTLE_1_7")?.let { return runModuleFlow(it, "BATTLE_1_7") }
 
         // 0) 起点必须在信用商店界面
         if (!ensureScreen("信用商店", 3000,
@@ -2187,6 +2196,7 @@ class DailyRoutine(
     private fun handleMission(): DailyState {
         log("=== 领任务 ===")
         onAction?.invoke(TestAction.StateChanged(DailyState.MISSION))
+        moduleFlowOverride("MISSION")?.let { return runModuleFlow(it, "MISSION") }
 
         // 0) 起点必须在主界面
         if (!ensureScreen("主界面", 3000,
@@ -2372,17 +2382,31 @@ class DailyRoutine(
             }
             
             try {
-                when (module) {
-                    TestModule.ENTER_GAME -> runEnterGameModule()
-                    TestModule.CLEAR_POPUPS -> runClearPopupsModule()
-                    TestModule.BASE_COLLECT -> runBaseCollectModule()
-                    TestModule.CLUE_COLLECT -> runClueCollectModule()
-                    TestModule.CLUE_EXCHANGE -> runClueExchangeModule()
-                    TestModule.FRIEND_VISIT -> runFriendVisitModule()
-                    TestModule.RECRUIT -> runRecruitModule()
-                    TestModule.CREDIT_SHOP -> runCreditShopModule()
-                    TestModule.BATTLE_1_7 -> runBattle17Module()
-                    TestModule.MISSION -> runMissionModule()
+                val hasOverride = moduleFlowOverride(module.name) != null ||
+                    (module == TestModule.FRIEND_VISIT && moduleFlowOverride("CLUE_EXCHANGE") != null)
+                if (hasOverride) {
+                    if (module == TestModule.FRIEND_VISIT) {
+                        runFlowBlocks(moduleFlowOverride("CLUE_EXCHANGE") ?: FlowDefaults.blocks("CLUE_EXCHANGE"))
+                        if (isRunning) {
+                            runFlowBlocks(moduleFlowOverride("FRIEND_VISIT") ?: FlowDefaults.blocks("FRIEND_VISIT"))
+                        }
+                    } else {
+                        runFlowBlocks(moduleFlowOverride(module.name) ?: FlowDefaults.blocks(module.name))
+                    }
+                    onAction?.invoke(TestAction.ModuleDone(module))
+                } else {
+                    when (module) {
+                        TestModule.ENTER_GAME -> runEnterGameModule()
+                        TestModule.CLEAR_POPUPS -> runClearPopupsModule()
+                        TestModule.BASE_COLLECT -> runBaseCollectModule()
+                        TestModule.CLUE_COLLECT -> runClueCollectModule()
+                        TestModule.CLUE_EXCHANGE -> runClueExchangeModule()
+                        TestModule.FRIEND_VISIT -> runFriendVisitModule()
+                        TestModule.RECRUIT -> runRecruitModule()
+                        TestModule.CREDIT_SHOP -> runCreditShopModule()
+                        TestModule.BATTLE_1_7 -> runBattle17Module()
+                        TestModule.MISSION -> runMissionModule()
+                    }
                 }
             } catch (e: InterruptedException) {
                 log("⛔ 测试模块被中断: $module")
@@ -2483,4 +2507,996 @@ class DailyRoutine(
         isPaused = !isPaused
         log(if (isPaused) "⏸️ 已暂停" else "▶️ 已继续")
     }
+
+    // ==================== 积木流程执行（v3.61） ====================
+    //
+    // 阶段积木（ac_*）把原有模块逻辑拆成可执行的积木步骤；
+    // 用户没有保存模块覆盖时走原来的 handleXxx（默认逻辑不变），
+    // 用户在积木工坊保存后，handleXxx 会优先执行覆盖流程。
+
+    private class FlowBreak : RuntimeException()
+    private class FlowStop : RuntimeException()
+
+    private var flowRunning = false
+    private var flowAborted = false
+    private var flowAbortMessage: String? = null
+
+    private fun abortFlow(msg: String) {
+        if (!flowAborted) {
+            flowAborted = true
+            flowAbortMessage = msg
+        }
+        throw FlowStop()
+    }
+
+    private fun failStep(msg: String) {
+        log("❌ $msg")
+        onError?.invoke(msg)
+        abortFlow(msg)
+    }
+
+    private fun moduleFlowOverride(module: String): List<FlowBlock>? {
+        return try {
+            SettingsManager.getInstance(service).getModuleFlow(module)?.blocks
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun moduleNextState(module: String): DailyState = when (module) {
+        "ENTER_GAME" -> DailyState.CLEAR_POPUPS
+        "CLEAR_POPUPS" -> DailyState.BASE_COLLECT
+        "BASE_COLLECT" -> DailyState.CLUE_COLLECT
+        "CLUE_COLLECT" -> DailyState.CLUE_EXCHANGE
+        "CLUE_EXCHANGE" -> DailyState.FRIEND_VISIT
+        "FRIEND_VISIT" -> DailyState.RECRUIT
+        "RECRUIT" -> DailyState.CREDIT_SHOP
+        "CREDIT_SHOP" -> DailyState.BATTLE_1_7
+        "BATTLE_1_7" -> DailyState.MISSION
+        "MISSION" -> DailyState.DONE
+        else -> DailyState.DONE
+    }
+
+    private fun runModuleFlow(blocks: List<FlowBlock>, module: String): DailyState {
+        val ok = runFlowBlocks(blocks)
+        return if (ok && isRunning) moduleNextState(module) else DailyState.DONE
+    }
+
+    /** 运行一段积木流程；返回是否正常跑完 */
+    private fun runFlowBlocks(blocks: List<FlowBlock>): Boolean {
+        flowRunning = true
+        flowAborted = false
+        flowAbortMessage = null
+        return try {
+            execBlockList(blocks)
+            !flowAborted
+        } catch (e: FlowStop) {
+            false
+        } catch (e: InterruptedException) {
+            throw e
+        } finally {
+            flowRunning = false
+        }
+    }
+
+    private fun execBlockList(blocks: List<FlowBlock>) {
+        for (block in blocks) {
+            if (!isRunning) throw FlowStop()
+            checkPaused()
+            if (block.disabled) continue
+            execBlock(block)
+        }
+    }
+
+    private fun areaOf(s: String): DeviceConfig.PctRect? {
+        val parts = s.split(",").map { it.trim() }
+        if (parts.size != 4) return null
+        val l = parts[0].toFloatOrNull() ?: return null
+        val t = parts[1].toFloatOrNull() ?: return null
+        val r = parts[2].toFloatOrNull() ?: return null
+        val b = parts[3].toFloatOrNull() ?: return null
+        return DeviceConfig.PctRect(l, t, r, b)
+    }
+
+    private fun colorRuleOf(name: String): DeviceConfig.ColorRule? = when (name) {
+        "START黄字" -> DeviceConfig.COLOR_START_YELLOW
+        "开始唤醒灰" -> DeviceConfig.COLOR_WAKE_GRAY
+        "今日配给黄" -> DeviceConfig.COLOR_DAILY_RATION_YELLOW
+        "弹窗X灰圆" -> DeviceConfig.COLOR_POPUP_X
+        "确认按钮白" -> DeviceConfig.COLOR_CONFIRM_WHITE
+        "蓝底铃铛" -> DeviceConfig.COLOR_BASE_BELL
+        "橙色收取" -> DeviceConfig.COLOR_COLLECT_ORANGE
+        "已收灰" -> DeviceConfig.COLOR_COLLECT_GRAY
+        "访问下位橙" -> DeviceConfig.COLOR_VISIT_NEXT
+        "公招空槽蓝" -> DeviceConfig.COLOR_RECRUIT_EMPTY
+        "公招确认蓝" -> DeviceConfig.COLOR_RECRUIT_CONFIRM
+        "购买物品橙" -> DeviceConfig.COLOR_CREDIT_BUY
+        "任务收集蓝" -> DeviceConfig.COLOR_MISSION_BLUE
+        "NEW红" -> DeviceConfig.ColorRule("NEW红", { it in 80..180 }, { it < 60 }, { it < 90 })
+        "快捷置入橙" -> DeviceConfig.ColorRule("快捷置入橙", { it > 170 }, { it in 60..160 }, { it < 80 })
+        else -> null
+    }
+
+    private fun parseFeatures(s: String): Array<Pair<String, DeviceConfig.PctRect>> {
+        val list = mutableListOf<Pair<String, DeviceConfig.PctRect>>()
+        for (item in s.split(";")) {
+            val idx = item.indexOf("|")
+            if (idx <= 0) continue
+            val label = item.substring(0, idx).trim()
+            val area = areaOf(item.substring(idx + 1)) ?: continue
+            list.add(label to area)
+        }
+        return list.toTypedArray()
+    }
+
+    private fun evalCondition(c: FlowCondition): Boolean {
+        return when (c.type) {
+            FlowConds.OCR_EXISTS -> {
+                val area = areaOf(c.str("area"))
+                checkOcrText(c.str("text"), area) != null
+            }
+            FlowConds.OCR_WAIT -> {
+                val area = areaOf(c.str("area"))
+                waitForOcrText(c.str("text"), area, c.long("timeout", 30000), c.long("interval", 500)) != null
+            }
+            FlowConds.COLOR_EXISTS -> {
+                val rule = colorRuleOf(c.str("rule"))
+                val area = areaOf(c.str("area"))
+                rule != null && area != null && checkColorInArea(area, rule) != null
+            }
+            FlowConds.COLOR_WAIT -> {
+                val rule = colorRuleOf(c.str("rule"))
+                val area = areaOf(c.str("area"))
+                rule != null && area != null &&
+                    waitForColorInArea(area, rule, c.long("timeout", 30000), c.long("interval", 500)) != null
+            }
+            FlowConds.COLOR_RATIO -> {
+                val rule = colorRuleOf(c.str("rule"))
+                val area = areaOf(c.str("area"))
+                rule != null && area != null &&
+                    colorRatioInArea(area) { r, g, b -> rule.check(r, g, b) } > c.float("min", 0.2f)
+            }
+            FlowConds.BRIGHTNESS -> {
+                val area = areaOf(c.str("area"))
+                if (area == null) false else {
+                    val v = averageBrightnessInArea(area)
+                    val target = c.int("value", 170)
+                    if (c.str("op", ">") == "<") v < target else v > target
+                }
+            }
+            FlowConds.MAIN_SCREEN -> checkMainScreen()
+            FlowConds.LOADING_SCREEN -> isLoadingScreen()
+            FlowConds.AND -> c.args.size >= 2 && evalCondition(c.args[0]) && evalCondition(c.args[1])
+            FlowConds.OR -> c.args.size >= 2 && (evalCondition(c.args[0]) || evalCondition(c.args[1]))
+            FlowConds.NOT -> c.args.isNotEmpty() && !evalCondition(c.args[0])
+            FlowConds.TRUE -> true
+            FlowConds.FALSE -> false
+            else -> false
+        }
+    }
+
+    private fun execBlock(block: FlowBlock) {
+        when (block.type) {
+            FlowTypes.CLICK -> click(DeviceConfig.PctCoord(block.float("x"), block.float("y")))
+            FlowTypes.LONG_PRESS -> {
+                val (x, y) = Pct2Abs(DeviceConfig.PctCoord(block.float("x"), block.float("y")))
+                log("长按 ($x, $y)")
+                onAction?.invoke(TestAction.Click(x, y))
+                ClickUtils.longPress(service, x.toFloat(), y.toFloat(), block.long("duration", 500))
+            }
+            FlowTypes.WAIT -> delay(block.long("ms", block.long("duration", 1000)))
+            FlowTypes.SWIPE -> {
+                val (sx, sy) = Pct2Abs(DeviceConfig.PctCoord(block.float("x"), block.float("y")))
+                val (ex, ey) = Pct2Abs(DeviceConfig.PctCoord(block.float("end_x"), block.float("end_y")))
+                ClickUtils.swipe(service, sx.toFloat(), sy.toFloat(), ex.toFloat(), ey.toFloat(), block.long("duration", 300))
+            }
+            FlowTypes.DRAG -> {
+                val (sx, sy) = Pct2Abs(DeviceConfig.PctCoord(block.float("x"), block.float("y")))
+                val (ex, ey) = Pct2Abs(DeviceConfig.PctCoord(block.float("end_x"), block.float("end_y")))
+                ClickUtils.longPressDrag(service, sx.toFloat(), sy.toFloat(), ex.toFloat(), ey.toFloat(), block.long("duration", 500))
+            }
+            FlowTypes.MULTI_CLICK -> {
+                val coord = DeviceConfig.PctCoord(block.float("x"), block.float("y"))
+                val count = block.int("count", 1).coerceIn(1, 1000)
+                val interval = block.long("interval", 300)
+                for (i in 0 until count) {
+                    click(coord)
+                    delay(interval)
+                }
+            }
+            FlowTypes.WAIT_PIXEL -> {
+                val argb = try {
+                    val hex = block.str("color").removePrefix("#").removePrefix("0x")
+                    hex.toLong(16).toInt()
+                } catch (_: Exception) { 0 }
+                val tol = block.int("tolerance", 30)
+                val r = (argb shr 16) and 0xFF
+                val g = (argb shr 8) and 0xFF
+                val b = argb and 0xFF
+                val rule = DeviceConfig.ColorRule(
+                    "像素颜色",
+                    { kotlin.math.abs(it - r) <= tol },
+                    { kotlin.math.abs(it - g) <= tol },
+                    { kotlin.math.abs(it - b) <= tol }
+                )
+                waitForColor(
+                    DeviceConfig.PctCoord(block.float("x"), block.float("y")),
+                    rule,
+                    block.long("timeout", 30000),
+                    block.long("interval", 500)
+                )
+            }
+            FlowTypes.BACK -> {
+                try { service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) } catch (_: Exception) {}
+                log("🔙 返回键")
+            }
+            FlowTypes.LOG -> log(block.str("text"))
+            FlowTypes.WAIT_OCR -> {
+                waitForOcrText(block.str("text"), areaOf(block.str("area")),
+                    block.long("timeout", 30000), block.long("interval", 500))
+            }
+            FlowTypes.CLICK_OCR -> {
+                val pos = waitForOcrText(block.str("text"), areaOf(block.str("area")),
+                    block.long("timeout", 30000), block.long("interval", 500))
+                if (pos != null) {
+                    delay(200)
+                    clickAbs(pos.first, pos.second)
+                }
+            }
+            FlowTypes.CLICK_OCR_CONFIRMED -> {
+                val area = areaOf(block.str("area")) ?: return
+                clickOcrConfirmed(block.str("text"), area,
+                    DeviceConfig.PctCoord(block.float("x"), block.float("y")), block.long("timeout", 5000))
+            }
+            FlowTypes.CLICK_COLOR -> {
+                val rule = colorRuleOf(block.str("rule"))
+                val area = areaOf(block.str("area"))
+                if (rule != null && area != null) {
+                    val found = checkColorInArea(area, rule)
+                    if (found != null) {
+                        clickAbs(found.first, found.second)
+                    } else {
+                        val fx = block.str("fallback_x")
+                        val fy = block.str("fallback_y")
+                        if (fx.isNotBlank() && fy.isNotBlank()) {
+                            click(DeviceConfig.PctCoord(fx.toFloatOrNull() ?: 0f, fy.toFloatOrNull() ?: 0f))
+                        }
+                    }
+                }
+            }
+            FlowTypes.WAIT_COLOR -> {
+                val rule = colorRuleOf(block.str("rule"))
+                val area = areaOf(block.str("area"))
+                if (rule != null && area != null) {
+                    waitForColorInArea(area, rule, block.long("timeout", 30000), block.long("interval", 500))
+                }
+            }
+            FlowTypes.WAIT_LOADING -> waitWhileLoading(block.long("timeout", 90000))
+            FlowTypes.WAIT_BATTLE_END -> {
+                if (!waitForBattleEnd(block.long("timeout", 120000))) failStep("等待「行动结束」超时")
+            }
+            FlowTypes.WAIT_MAIN_SCREEN -> waitForMainScreen(block.long("timeout", 4000))
+            FlowTypes.ENSURE_SCREEN -> {
+                val features = parseFeatures(block.str("features"))
+                val timeout = maxOf(block.long("timeout", 30000), 30000L)
+                if (features.isEmpty() || !waitForFeature(timeout, *features)) {
+                    failStep("未检测到「${block.str("desc")}」界面，已停止")
+                }
+            }
+            FlowTypes.IF -> {
+                val c = block.cond
+                if (c != null && evalCondition(c)) execBlockList(block.children) else execBlockList(block.elseChildren)
+            }
+            FlowTypes.WHILE -> {
+                val c = block.cond
+                var guard = 0
+                while (isRunning && c != null && evalCondition(c) && guard < 10000) {
+                    guard++
+                    try { execBlockList(block.children) } catch (e: FlowBreak) { break }
+                }
+            }
+            FlowTypes.REPEAT -> {
+                val times = block.int("times", 1).coerceIn(0, 10000)
+                for (i in 0 until times) {
+                    if (!isRunning) throw FlowStop()
+                    checkPaused()
+                    try { execBlockList(block.children) } catch (e: FlowBreak) { break }
+                }
+            }
+            FlowTypes.BREAK -> throw FlowBreak()
+            FlowTypes.STOP -> throw FlowStop()
+            FlowTypes.CALL_MODULE -> {
+                val module = block.str("module")
+                val flow = moduleFlowOverride(module) ?: FlowDefaults.blocks(module)
+                if (flow.isEmpty()) failStep("未知模块：$module") else execBlockList(flow)
+            }
+            FlowTypes.ENTER_BASE -> enterBase()
+            FlowTypes.CLEAR_POPUPS_DAILY_RATION -> doClearPopupsDailyRation()
+            FlowTypes.CLEAR_POPUPS_LOOP -> doClearPopupsLoop()
+            FlowTypes.BASE_BELL -> doBaseBell()
+            FlowTypes.BASE_BAR_ITEMS -> doBaseBarItems()
+            FlowTypes.BASE_MEETING_ROOM -> doBaseMeetingRoom()
+            FlowTypes.CLUE_CLICK_COLLECT -> doClueClickCollect()
+            FlowTypes.CLUE_OPEN_BOARD -> doClueOpenBoard()
+            FlowTypes.CLUE_TOP_RECEIVE -> doClueTopReceive()
+            FlowTypes.CLUE_MID_TAKE -> doClueMidTake()
+            FlowTypes.CLUE_QUICK_INSERT -> doClueQuickInsert()
+            FlowTypes.CLUE_UNLOCK -> doClueUnlock()
+            FlowTypes.CLUE_CONFIRM_ROOM -> doClueConfirmRoom()
+            FlowTypes.FRIEND_ENTRY -> doFriendEntry()
+            FlowTypes.FRIEND_LIST -> doFriendList()
+            FlowTypes.FRIEND_ROW1 -> doFriendRow1()
+            FlowTypes.FRIEND_VISITS -> doFriendVisits()
+            FlowTypes.FRIEND_FINISH_NAV -> finishFriendVisitNav()
+            FlowTypes.RECRUIT_WAIT_SCREEN -> doRecruitWaitScreen()
+            FlowTypes.RECRUIT_COLLECT -> doRecruitCollect()
+            FlowTypes.RECRUIT_OPEN_SLOTS -> doRecruitOpenSlots()
+            FlowTypes.CREDIT_ENTER -> doCreditEnter()
+            FlowTypes.CREDIT_COLLECT -> doCreditCollect()
+            FlowTypes.CREDIT_BUY_TOP -> doCreditBuyTop()
+            FlowTypes.CREDIT_BUY_BOTTOM -> doCreditBuyBottom()
+            FlowTypes.DISMISS_OBTAIN_POPUP -> waitAndDismissObtainPopup(block.long("timeout", 3000))
+            FlowTypes.MISSION_ENTER -> doMissionEnter()
+            FlowTypes.MISSION_COLLECT_DAILY -> collectMissionTab("日常")
+            FlowTypes.MISSION_COLLECT_WEEKLY -> collectMissionTab("周常")
+            FlowTypes.MISSION_WEEKLY_TAB -> doMissionWeeklyTab()
+            FlowTypes.ENTER_GAME_START -> doEnterGameStart()
+            FlowTypes.ENTER_GAME_WAKE -> doEnterGameWake()
+            FlowTypes.BATTLE_NAV_TO_1_7 -> doBattleNavTo17()
+            FlowTypes.BATTLE_ENTER -> doBattleEnter()
+            FlowTypes.BATTLE_WAIT_END -> doBattleWaitEnd()
+            FlowTypes.BATTLE_RETURN_HOME -> doBattleReturnHome()
+            else -> log("⚠️ 未知积木类型：${block.type}")
+        }
+    }
+
+    // ==================== 模块阶段函数（供阶段积木调用） ====================
+
+    private fun doEnterGameStart(): Boolean {
+        log("=== 等待START界面 ===")
+        val startFound = waitForColorInArea(DeviceConfig.START_SEARCH_AREA, DeviceConfig.COLOR_START_YELLOW, timeoutMs = 60000)
+        if (startFound == null) {
+            failStep("等待START超时，请确认游戏已启动")
+            return false
+        }
+        delay(300)
+        clickAbs(startFound.first, startFound.second)
+        delay(5000)
+        return true
+    }
+
+    private fun doEnterGameWake(): Boolean {
+        log("=== 等待开始唤醒 ===")
+        val wakeFound = waitForOcrText("开始唤醒", DeviceConfig.WAKE_SEARCH_AREA, timeoutMs = 25000, intervalMs = 500)
+        if (wakeFound != null) {
+            log("✅ OCR找到'开始唤醒'，点击文字正中心")
+            delay(300)
+            clickAbs(wakeFound.first, wakeFound.second)
+        } else {
+            log("⚠️ OCR未识别到'开始唤醒'，兜底点击")
+            click(DeviceConfig.WAKE_CLICK)
+        }
+        delay(20000)
+        return true
+    }
+
+    private fun doClearPopupsDailyRation(): Boolean {
+        val dailyRation = waitForOcrText("今日配给", DeviceConfig.DAILY_RATION_OCR_AREA, timeoutMs = 60000, intervalMs = 800)
+        if (dailyRation != null) {
+            log("✅ OCR识别到'今日配给' → 点击确认按钮领取")
+            val confirmFound = searchConfirmButton()
+            if (confirmFound != null) {
+                clickAbs(confirmFound.first, confirmFound.second)
+            } else {
+                click(DeviceConfig.POPUP_CONFIRM_FALLBACK)
+            }
+            delay(1500)
+        } else {
+            log("⚠️ 等待'今日配给'超时，尝试继续")
+        }
+        return true
+    }
+
+    private fun doClearPopupsLoop(): Boolean {
+        var popupRound = 0
+        while (isRunning && popupRound < 8) {
+            checkPaused()
+            if (isLoadingScreen()) {
+                if (!waitWhileLoading(90000)) {
+                    log("⚠️ 加载画面等待超时，停止清弹窗")
+                    failStep("清弹窗：等待加载超时")
+                    return false
+                }
+                continue
+            }
+            popupRound++
+            if (checkMainScreen()) {
+                log("✅ 第${popupRound}轮检测到主界面卡片（任务/基建）→ 已在主界面，停止清弹窗")
+                enterBase()
+                return true
+            }
+            val baseText = checkOcrText("基建", DeviceConfig.MAIN_BASE_SEARCH_AREA)
+            if (baseText != null) {
+                log("✅ 第${popupRound}轮检测到'基建'文字 → 已在主界面，直接进入基建")
+                clickAbs(baseText.first, baseText.second)
+                delay(2000)
+                return true
+            }
+            var xPositions = searchAllPopupX()
+            if (xPositions.isEmpty()) {
+                if (popupRound >= 3) {
+                    log("⚠️ 连续3轮识别不到X → 改用固定坐标兜底")
+                    for ((i, area) in DeviceConfig.POPUP_X_AREAS.withIndex()) {
+                        if (checkMainScreen()) {
+                            log("✅ 点X前检测到主界面 → 点基建进入基建")
+                            enterBase()
+                            return true
+                        }
+                        val cx = (area.leftPct + area.rightPct) / 2f
+                        val cy = (area.topPct + area.bottomPct) / 2f
+                        log("  → 兜底点击X位置${i + 1} (${"%.1f".format(cx)}%, ${"%.1f".format(cy)}%)")
+                        click(DeviceConfig.PctCoord(cx, cy))
+                        delay(1200)
+                    }
+                    delay(1000)
+                    if (checkOcrText("基建", DeviceConfig.MAIN_BASE_SEARCH_AREA) != null) {
+                        log("✅ 兜底后已回到主界面")
+                        enterBase()
+                        return true
+                    }
+                    if (popupRound >= 5) {
+                        log("⚠️ 兜底多轮无果，按主界面处理")
+                        click(DeviceConfig.MAIN_BASE)
+                        delay(2000)
+                        return true
+                    }
+                    continue
+                }
+                delay(800)
+                continue
+            }
+            for ((idx, xFound) in xPositions.withIndex()) {
+                if (checkMainScreen()) {
+                    log("✅ 点X前检测到主界面 → 点基建进入基建")
+                    enterBase()
+                    return true
+                }
+                log("✅ 第${popupRound}轮找到X(${idx + 1}) → 点击 (${xFound.first}, ${xFound.second})")
+                clickAbs(xFound.first, xFound.second)
+                delay(1000)
+            }
+        }
+        log("⚠️ 清弹窗${popupRound}轮结束，兜底点击基建")
+        click(DeviceConfig.MAIN_BASE)
+        delay(2000)
+        return true
+    }
+
+    private fun doBaseBell(): Boolean {
+        delay(500)
+        var bellOk = false
+        for (attempt in 1..3) {
+            if (!isRunning) return false
+            checkPaused()
+            var bellFound = checkColorInArea(DeviceConfig.BASE_BELL_AREA, DeviceConfig.COLOR_BASE_BELL)
+            if (bellFound == null) {
+                delay(3000)
+                bellFound = checkColorInArea(DeviceConfig.BASE_BELL_AREA, DeviceConfig.COLOR_BASE_BELL)
+            }
+            if (bellFound != null) {
+                log("✅ 找到蓝底铃铛(第${attempt}次) → 点击 (${bellFound.first}, ${bellFound.second})")
+                clickAbs(bellFound.first, bellFound.second)
+            } else {
+                log("⚠️ 未识别到蓝底铃铛，固定位置点击")
+                val centerX = (DeviceConfig.BASE_BELL_AREA.leftPct + DeviceConfig.BASE_BELL_AREA.rightPct) / 2
+                val centerY = (DeviceConfig.BASE_BELL_AREA.topPct + DeviceConfig.BASE_BELL_AREA.bottomPct) / 2
+                click(DeviceConfig.PctCoord(centerX, centerY))
+            }
+            delay(500)
+            val barVisible = checkColorDense(DeviceConfig.BASE_BOTTOM_BAR_AREA, DeviceConfig.COLOR_BASE_BELL, minDensity = 0.08f)
+            if (barVisible != null) {
+                log("✅ 底部快捷栏已展开（蓝底颜色验证）")
+                bellOk = true
+                break
+            }
+            log("⚠️ 底部栏未出现，重试(${attempt}/3)")
+        }
+        if (!bellOk) log("⚠️ 铃铛点击3次仍未展开底部栏，继续尝试后续步骤")
+        return true
+    }
+
+    private fun doBaseBarItems(): Boolean {
+        var clicked = 0
+        for (name in DeviceConfig.BASE_BAR_ITEMS) {
+            if (!isRunning) return false
+            checkPaused()
+            val pos = waitForOcrText(name, DeviceConfig.BASE_BAR_FIRST_SLOT_AREA, timeoutMs = 6000, intervalMs = 500)
+            if (pos == null) {
+                log("⏭「$name」未出现，跳过")
+                continue
+            }
+            delay(500)
+            click(DeviceConfig.BASE_BAR_FIRST_ITEM)
+            clicked++
+            log("✅ 底部栏[$clicked] 点击「$name」")
+            delay(1000)
+            if (name == "材料产出") {
+                delay(500)
+                log("📦 关闭「获得物资」弹窗")
+                click(DeviceConfig.BASE_BAR_FIRST_ITEM)
+                clicked++
+                delay(1000)
+            }
+        }
+        log("✅ 底部栏共点击 $clicked 次")
+        return true
+    }
+
+    private fun doBaseMeetingRoom(): Boolean {
+        val clue = checkOcrText("线索", DeviceConfig.BASE_BOTTOM_BAR_AREA)
+        if (clue != null) log("✅ 识别到底部「线索」入口") else log("⚠️ 未识别到底部「线索」")
+        delay(500)
+        val meetingFound = checkOcrText("会客室", DeviceConfig.BASE_MEETING_ROOM_OCR_AREA)
+        if (meetingFound != null) {
+            log("✅ 找到'会客室' → 点击 (${meetingFound.first}, ${meetingFound.second})")
+            clickAbs(meetingFound.first, meetingFound.second)
+        } else {
+            log("⚠️ OCR未找到'会客室'，兜底点击固定位置")
+            click(DeviceConfig.BASE_MEETING_ROOM)
+        }
+        delay(1000)
+        return true
+    }
+
+    private fun doClueClickCollect(): Boolean {
+        log("点左下角收集中")
+        delay(200)
+        click(DeviceConfig.CLUE_ROOM_COLLECT_BTN)
+        delay(1500)
+        return true
+    }
+
+    private fun doClueOpenBoard(): Boolean {
+        var onBoard = false
+        val deadline = System.currentTimeMillis() + 8000
+        while (System.currentTimeMillis() < deadline && isRunning) {
+            checkPaused()
+            if (checkClueEvent()) {
+                log("识别到线索交流活动页 → 点左上角<")
+                delay(200)
+                click(DeviceConfig.NAV_BACK)
+                delay(1500)
+                onBoard = ensureClueScreen("线索面板(图3)", 5000,
+                    "解锁线索" to DeviceConfig.CLUE_BOARD_UNLOCK_AREA,
+                    "快捷置入" to DeviceConfig.CLUE_BOARD_QUICK_AREA)
+                break
+            }
+            if (checkClueBoard()) { onBoard = true; break }
+            delay(400)
+        }
+        if (!onBoard) {
+            log("❌ 没识别到线索面板，已停止")
+            abortFlow("线索收集：没识别到线索面板")
+            return false
+        }
+        log("✅ 界面确认：线索面板")
+        return true
+    }
+
+    private fun doClueTopReceive(): Boolean {
+        if (hasNewBadge(DeviceConfig.CLUE_TOP_NEW_AREA)) {
+            log("上面按钮有 NEW → 点它进图4")
+            delay(200)
+            click(DeviceConfig.CLUE_TOP_BTN)
+            if (!ensureClueScreen("线索领取弹窗(图4)", 5000, "领取" to DeviceConfig.CLUE_RECEIVE_AREA)) {
+                abortFlow("线索收集：没识别到线索领取弹窗")
+                return false
+            }
+            delay(200)
+            clickOcrConfirmed("领取", DeviceConfig.CLUE_RECEIVE_AREA, DeviceConfig.CLUE_RECEIVE_BTN, timeoutMs = 3000)
+            delay(1500)
+            if (!ensureClueScreen("线索面板(图3)", 5000,
+                    "解锁线索" to DeviceConfig.CLUE_BOARD_UNLOCK_AREA,
+                    "快捷置入" to DeviceConfig.CLUE_BOARD_QUICK_AREA)) {
+                abortFlow("线索收集：没回到线索面板")
+                return false
+            }
+        } else {
+            log("上面按钮没有 NEW，跳过")
+        }
+        return true
+    }
+
+    private fun doClueMidTake(): Boolean {
+        if (hasNewBadge(DeviceConfig.CLUE_MIDDLE_NEW_AREA)) {
+            log("中间按钮有 NEW → 点它进图5")
+            delay(200)
+            click(DeviceConfig.CLUE_MIDDLE_BTN)
+            if (!ensureClueScreen("接收线索页(图5)", 5000,
+                    "接收线索" to DeviceConfig.CLUE_RECEIVE_PAGE_AREA,
+                    "全部收取" to DeviceConfig.CLUE_TAKE_ALL_AREA)) {
+                abortFlow("线索收集：没识别到接收线索页")
+                return false
+            }
+            delay(200)
+            clickOcrConfirmed("全部收取", DeviceConfig.CLUE_TAKE_ALL_AREA, DeviceConfig.CLUE_TAKE_ALL_BTN, timeoutMs = 3000)
+            delay(1500)
+            log("点屏幕中心返回")
+            delay(200)
+            click(DeviceConfig.CLUE_RETURN_CENTER)
+            delay(1500)
+            if (!ensureClueScreen("线索面板(图3)", 5000,
+                    "解锁线索" to DeviceConfig.CLUE_BOARD_UNLOCK_AREA,
+                    "快捷置入" to DeviceConfig.CLUE_BOARD_QUICK_AREA)) {
+                abortFlow("线索收集：没回到线索面板")
+                return false
+            }
+        } else {
+            log("中间按钮没有 NEW，跳过")
+        }
+        return true
+    }
+
+    private fun doClueQuickInsert(): Boolean {
+        if (isOrangeInArea(DeviceConfig.CLUE_QUICK_INSERT_AREA)) {
+            log("快捷置入是橙色 → 点击")
+            delay(200)
+            click(DeviceConfig.CLUE_QUICK_INSERT_BTN)
+            delay(1500)
+        } else {
+            log("快捷置入是灰色（已置入过），跳过")
+        }
+        return true
+    }
+
+    private fun doClueUnlock(): Boolean {
+        if (averageBrightnessInArea(DeviceConfig.CLUE_UNLOCK_LIT_AREA) > 170) {
+            log("解锁线索亮着 → 点击")
+            delay(200)
+            click(DeviceConfig.CLUE_UNLOCK_BTN)
+            delay(1500)
+        } else {
+            log("解锁线索不亮 → 点左上角<返回")
+            delay(200)
+            click(DeviceConfig.NAV_BACK)
+            delay(1500)
+        }
+        return true
+    }
+
+    private fun doClueConfirmRoom(): Boolean {
+        if (!ensureClueScreen("会客室房间(图1)", 5000,
+                "收集中" to DeviceConfig.CLUE_ROOM_COLLECT_AREA,
+                "会客室" to DeviceConfig.CLUE_ROOM_TITLE_AREA)) {
+            abortFlow("线索收集：没回到会客室")
+            return false
+        }
+        return true
+    }
+
+    private fun doFriendEntry(): Boolean {
+        delay(800)
+        val entry = waitForOcrText("好友", DeviceConfig.FRIEND_ENTRY_OCR_AREA, timeoutMs = 8000, intervalMs = 500)
+        if (entry != null) {
+            log("✅ OCR找到「好友」→ 点击 (${entry.first}, ${entry.second})")
+            clickAbs(entry.first, entry.second)
+        } else {
+            log("⚠️ 未识别到「好友」→ 固定坐标兜底")
+            click(DeviceConfig.FRIEND_ENTRY)
+        }
+        delay(1000)
+        return true
+    }
+
+    private fun doFriendList(): Boolean {
+        val list = waitForOcrText("好友列表", DeviceConfig.FRIEND_LIST_OCR_AREA, timeoutMs = 8000, intervalMs = 500)
+        if (list != null) {
+            log("✅ OCR找到「好友列表」→ 点击 (${list.first}, ${list.second})")
+            clickAbs(list.first, list.second)
+        } else {
+            log("⚠️ 未识别到「好友列表」→ 固定坐标兜底")
+            click(DeviceConfig.FRIEND_LIST)
+        }
+        delay(2500)
+        return true
+    }
+
+    private fun doFriendRow1(): Boolean {
+        log("点击第一行右侧「倒数第二个」按钮 → 进入对方基建")
+        click(DeviceConfig.FRIEND_ROW1_MORE)
+        delay(3000)
+        return true
+    }
+
+    private fun doRecruitWaitScreen(): Boolean {
+        delay(800)
+        if (!waitRecruitScreen()) {
+            log("❌ 未检测到公开招募界面，已中止（请先进入公招列表）")
+            abortFlow("请先进入公开招募界面")
+            return false
+        }
+        return true
+    }
+
+    private fun doRecruitCollect(): Boolean {
+        collectRecruitCandidates()
+        return true
+    }
+
+    private fun doRecruitOpenSlots(): Boolean {
+        for (i in 1..4) {
+            if (!isRunning) return false
+            checkPaused()
+            log("--- 开始招募第 $i/4 位 ---")
+            recruitOneSlot(i)
+        }
+        return true
+    }
+
+    private fun doCreditEnter(): Boolean {
+        if (!enterCreditShop()) {
+            abortFlow("未进入信用交易所，请先站在公开招募列表页")
+            return false
+        }
+        return true
+    }
+
+    private fun doCreditCollect(): Boolean {
+        collectCredit()
+        return true
+    }
+
+    private fun doCreditBuyTop(): Boolean {
+        for (col in 4 downTo 0) {
+            if (!isRunning) return false
+            checkPaused()
+            when (buyCard(1, col, null)) {
+                BuyResult.BOUGHT -> {}
+                BuyResult.SOLD_OUT -> log("⚠️ 上排第 ${col + 1} 格已售罄，跳过")
+                BuyResult.TOO_EXPENSIVE -> log("⚠️ 上排第 ${col + 1} 格信用不够，跳过")
+                BuyResult.NO_DIALOG -> log("⚠️ 上排第 ${col + 1} 格没弹出详情，跳过")
+                BuyResult.FAILED -> log("⚠️ 上排第 ${col + 1} 格未确认买到")
+            }
+        }
+        return true
+    }
+
+    private fun doCreditBuyBottom(): Boolean {
+        for (col in 0..4) {
+            if (!isRunning) return false
+            checkPaused()
+            val credit = readCreditAmount()
+            if (credit == null) {
+                log("⚠️ 信用数读不出来，跳过卡片预检，改由弹窗售价判断")
+            } else {
+                val cardPrice = readCardPrice(2, col)
+                if (cardPrice != null) {
+                    log("下排第 ${col + 1} 格：价格 $cardPrice，信用 $credit")
+                    if (cardPrice > credit) {
+                        log("💤 信用不够（$credit < $cardPrice），结束信用商店")
+                        break
+                    }
+                }
+            }
+            when (buyCard(2, col, credit)) {
+                BuyResult.BOUGHT -> {}
+                BuyResult.SOLD_OUT -> log("⚠️ 下排第 ${col + 1} 格已售罄，跳过")
+                BuyResult.TOO_EXPENSIVE -> {
+                    log("💤 信用不够（弹窗售价超了），结束信用商店")
+                    break
+                }
+                BuyResult.NO_DIALOG -> log("⚠️ 下排第 ${col + 1} 格没弹出详情，跳过")
+                BuyResult.FAILED -> log("⚠️ 下排第 ${col + 1} 格未确认买到")
+            }
+        }
+        return true
+    }
+
+    private fun doMissionEnter(): Boolean {
+        if (!ensureScreen("主界面", 3000,
+                "任务" to DeviceConfig.MAIN_MISSION_CARD_AREA,
+                "基建" to DeviceConfig.MAIN_BASE_CARD_AREA)) {
+            abortFlow("领任务：未检测到主界面")
+            return false
+        }
+        log("点任务卡片")
+        delay(200)
+        click(DeviceConfig.MISSION_CARD)
+        if (!ensureScreen("任务页", 6000,
+                "日常任务" to DeviceConfig.MISSION_TAB_OCR_AREA,
+                "周常任务" to DeviceConfig.MISSION_TAB_OCR_AREA,
+                "收集全部" to DeviceConfig.MISSION_COLLECT_OCR_AREA)) {
+            abortFlow("领任务：未检测到任务页")
+            return false
+        }
+        return true
+    }
+
+    private fun doMissionWeeklyTab(): Boolean {
+        log("切到周常任务")
+        delay(200)
+        if (!clickOcrConfirmed("周常任务", DeviceConfig.MISSION_TAB_OCR_AREA, DeviceConfig.MISSION_WEEKLY_TAB, timeoutMs = 30000)) {
+            log("❌ 没找到「周常任务」tab，已停止")
+            abortFlow("领任务：没找到周常任务 tab")
+            return false
+        }
+        delay(1500)
+        if (!ensureScreen("周常任务页", 5000,
+                "周常任务" to DeviceConfig.MISSION_TAB_OCR_AREA,
+                "收集全部" to DeviceConfig.MISSION_COLLECT_OCR_AREA)) {
+            abortFlow("领任务：未检测到周常任务页")
+            return false
+        }
+        return true
+    }
+
+    private fun doBattleNavTo17(): Boolean {
+        if (!ensureScreen("信用商店", 3000,
+                "库存更新倒计时" to DeviceConfig.CREDIT_SCREEN_OCR_AREA,
+                "干员解锁进度" to DeviceConfig.CREDIT_SCREEN_OCR_AREA_LEFT)) {
+            abortFlow("刷1-7：未检测到信用商店界面")
+            return false
+        }
+        log("点小房子打开导航栏")
+        delay(200)
+        click(DeviceConfig.CREDIT_HOME_BTN)
+        if (!ensureScreen("导航栏", 5000, "首页" to DeviceConfig.NAV_BAR_HOME_OCR_AREA)) {
+            abortFlow("刷1-7：未检测到导航栏")
+            return false
+        }
+        log("点导航栏「终端」")
+        delay(200)
+        click(DeviceConfig.BATTLE_NAV_TERMINAL)
+        if (!ensureScreen("终端首页", 6000, "终端" to DeviceConfig.BATTLE_TERMINAL_TAB_AREA)) {
+            abortFlow("刷1-7：未检测到终端首页")
+            return false
+        }
+        log("点主题曲tab")
+        delay(200)
+        click(DeviceConfig.TERM_THEME_TAB)
+        if (!ensureScreen("主题曲列表", 6000,
+                "主题曲" to DeviceConfig.BATTLE_THEME_TITLE_AREA,
+                "为了明日" to DeviceConfig.BATTLE_THEME_TITLE_AREA)) {
+            abortFlow("刷1-7：未检测到主题曲列表")
+            return false
+        }
+        log("点黑暗时代下")
+        delay(200)
+        click(DeviceConfig.DARK_AGE_BELOW)
+        if (!ensureScreen("黑暗时代下章节页", 6000, "前往章节" to DeviceConfig.BATTLE_CHAPTER_OCR_AREA)) {
+            abortFlow("刷1-7：未检测到章节页")
+            return false
+        }
+        log("点前往章节")
+        delay(200)
+        click(DeviceConfig.GO_TO_CHAPTER)
+        if (!ensureScreen("关卡地图", 6000,
+                "当前进度" to DeviceConfig.BATTLE_MAP_OCR_AREA,
+                "EPISODE" to DeviceConfig.BATTLE_MAP_OCR_AREA,
+                "TR-9" to DeviceConfig.BATTLE_MAP_NODE_AREA)) {
+            abortFlow("刷1-7：未检测到关卡地图")
+            return false
+        }
+        log("点1-7关卡")
+        delay(200)
+        click(DeviceConfig.STAGE_1_7)
+        if (!ensureScreen("关卡详情", 6000, "代理指挥" to DeviceConfig.BATTLE_DETAIL_OCR_AREA)) {
+            abortFlow("刷1-7：未检测到关卡详情")
+            return false
+        }
+        return true
+    }
+
+    private fun doBattleEnter(): Boolean {
+        val startBlue = checkOcrText("开始行动", DeviceConfig.BATTLE_START_BLUE_AREA)
+        if (startBlue != null) {
+            log("✅ OCR找到开始行动(蓝) → 点击")
+            delay(200)
+            clickAbs(startBlue.first, startBlue.second)
+        } else {
+            log("⚠️ 未识别到开始行动(蓝) → 固定坐标兜底")
+            delay(200)
+            click(DeviceConfig.BATTLE_START_BLUE_BTN)
+        }
+        if (!ensureScreen("编队界面", 6000,
+                "快捷编队" to DeviceConfig.BATTLE_SQUAD_TOP_AREA,
+                "本次行动配置不可更改" to DeviceConfig.BATTLE_SQUAD_BOTTOM_AREA)) {
+            abortFlow("刷1-7：未检测到编队界面")
+            return false
+        }
+        val startOrange = checkOcrText("开始", DeviceConfig.BATTLE_SQUAD_START_AREA)
+        if (startOrange != null) {
+            log("✅ OCR找到开始行动(橙) → 点击")
+            delay(200)
+            clickAbs(startOrange.first, startOrange.second)
+        } else {
+            log("⚠️ 未识别到开始行动(橙) → 固定坐标兜底")
+            delay(200)
+            click(DeviceConfig.BATTLE_SQUAD_START_BTN)
+        }
+        return true
+    }
+
+    private fun doBattleWaitEnd(): Boolean {
+        if (!waitForBattleEnd(2 * 60 * 1000L)) {
+            log("❌ 等待「行动结束」超时（2分钟）")
+            abortFlow("刷1-7 等待行动结束超时")
+            return false
+        }
+        return true
+    }
+
+    private fun doBattleReturnHome(): Boolean {
+        if (!isRunning) return false
+        log("点右方继续")
+        delay(200)
+        click(DeviceConfig.BATTLE_RESULT_CONTINUE)
+        if (!ensureScreen("战后关卡界面", 15000,
+                "当前进度" to DeviceConfig.BATTLE_MAP_OCR_AREA,
+                "EPISODE" to DeviceConfig.BATTLE_MAP_OCR_AREA,
+                "代理指挥" to DeviceConfig.BATTLE_DETAIL_OCR_AREA)) {
+            abortFlow("刷1-7：未检测到战后关卡界面")
+            return false
+        }
+        if (!isRunning) return false
+        log("点小房子打开导航栏")
+        delay(200)
+        click(DeviceConfig.BATTLE_MAP_HOME_BTN)
+        if (!ensureScreen("导航栏", 5000, "首页" to DeviceConfig.NAV_BAR_HOME_OCR_AREA)) {
+            abortFlow("刷1-7：未检测到导航栏")
+            return false
+        }
+        delay(200)
+        clickOcrConfirmed("首页", DeviceConfig.NAV_BAR_HOME_OCR_AREA, DeviceConfig.NAV_BAR_HOME, timeoutMs = 2000)
+        if (!waitForMainScreen(4000)) {
+            log("⚠️ 没识别到主界面卡片（可能还在切界面）")
+        }
+        log("✅ 刷1-7 完成，已回主界面")
+        return true
+    }
+
+    /** 从积木工坊启动一条自定义方案（试跑） */
+    fun startFlow(blocks: List<FlowBlock>, label: String) {
+        if (isRunning) return
+        if (!ScreenshotHelper.isSupported) {
+            onError?.invoke("当前系统版本不支持截图（需Android 11+）")
+            onAction?.invoke(TestAction.Error("当前系统版本不支持截图（需Android 11+）"))
+            return
+        }
+        cancelled = false
+        isRunning = true
+        isPaused = false
+        runnerThread = Thread({
+            log("🚀 积木流程启动: $label")
+            log("📷 预检截图权限...")
+            val testBmp = screenshot()
+            if (testBmp == null) {
+                val detail = ScreenshotHelper.lastError ?: "未知"
+                val userMsg = "[v${ScreenshotHelper.VERSION}] $detail"
+                onError?.invoke(userMsg)
+                onAction?.invoke(TestAction.Error(userMsg))
+                isRunning = false
+                return@Thread
+            } else {
+                log("✅ 截图成功 (${testBmp.width}x${testBmp.height})")
+                testBmp.recycle()
+            }
+            try {
+                val ok = runFlowBlocks(blocks)
+                if (ok && isRunning) {
+                    log("✅ 积木流程完成")
+                    onDone?.invoke()
+                }
+            } catch (e: InterruptedException) {
+                log("⛔ 积木流程被中断")
+            } catch (e: Exception) {
+                Log.e(TAG, "Flow error", e)
+                onError?.invoke("运行出错: ${e.message}")
+            } finally {
+                isRunning = false
+            }
+        }, "Flow-$label")
+        runnerThread?.start()
+    }
+
 }

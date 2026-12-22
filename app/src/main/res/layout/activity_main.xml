@@ -201,15 +201,29 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:layout_marginBottom="24dp"
             android:text="@string/btn_load"
             android:textColor="@color/primary"
             app:cornerRadius="12dp"
-            app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/pointsSection"
             app:strokeColor="@color/primary" />
+
+        <!-- 积木工坊入口（v3.61） -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnFlowWorkshop"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:layout_marginBottom="24dp"
+            android:text="积木工坊"
+            android:textColor="@color/text_on_primary"
+            app:backgroundTint="@color/accent"
+            app:cornerRadius="12dp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/btnLoad" />
 
         <!-- 权限提示区域 -->
         <LinearLayout

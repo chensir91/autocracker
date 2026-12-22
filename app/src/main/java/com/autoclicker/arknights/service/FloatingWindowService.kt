@@ -164,6 +164,7 @@ class FloatingWindowService : Service() {
     
     override fun onCreate() {
         super.onCreate()
+        instance = this
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         settingsManager = SettingsManager.getInstance(this)
         settings = settingsManager.getSettings()
@@ -200,6 +201,7 @@ class FloatingWindowService : Service() {
     
     override fun onDestroy() {
         super.onDestroy()
+        if (instance === this) instance = null
         stopClicking()
         hideRecordingOverlay()
         hideRecordingMiniWindow()  // 清理录制缩小视图
@@ -274,6 +276,11 @@ class FloatingWindowService : Service() {
     }
     
     companion object {
+        /** 供积木工坊试跑时获取当前服务实例（v3.61） */
+        @Volatile
+        var instance: FloatingWindowService? = null
+            private set
+
         internal const val TAG = "FloatingWindowService"
         internal const val CHANNEL_ID = "autoclicker_channel"
         internal const val COMPLETION_CHANNEL_ID = "completion_channel"

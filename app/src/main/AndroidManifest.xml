@@ -36,6 +36,18 @@
             android:exported="false"
             android:theme="@style/Theme.ArknightsAutoClicker" />
 
+        <!-- 积木工坊列表（v3.61） -->
+        <activity
+            android:name=".ui.FlowListActivity"
+            android:exported="false"
+            android:theme="@style/Theme.ArknightsAutoClicker" />
+
+        <!-- 积木编辑器（v3.61） -->
+        <activity
+            android:name=".ui.FlowEditorActivity"
+            android:exported="false"
+            android:theme="@style/Theme.ArknightsAutoClicker" />
+
         <!-- 无障碍服务 -->
         <service
             android:name=".service.AutoClickAccessibilityService"

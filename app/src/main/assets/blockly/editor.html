@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>积木工坊</title>
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #fafafa; font-family: sans-serif; }
+    #toolbar {
+      position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: 10;
+      display: flex; align-items: center; gap: 6px; padding: 0 10px;
+      background: #2e7d32; color: #fff; box-sizing: border-box;
+    }
+    #btnClose { background: transparent; border: none; color: #fff; font-size: 15px; padding: 6px 4px; }
+    #flowName {
+      flex: 1; min-width: 0; height: 36px; border-radius: 8px; border: none;
+      padding: 0 8px; font-size: 14px; color: #212121; background: #fff;
+    }
+    #btnSave, #btnTest {
+      height: 36px; border: none; border-radius: 8px; padding: 0 12px;
+      font-size: 14px; color: #fff; background: #388e3c;
+    }
+    #btnTest { background: #1565c0; }
+    #blocklyDiv { position: absolute; top: 56px; bottom: 28px; left: 0; right: 0; }
+    #status {
+      position: fixed; bottom: 0; left: 0; right: 0; height: 28px; line-height: 28px;
+      padding: 0 10px; font-size: 12px; color: #757575; background: #eeeeee;
+      box-sizing: border-box; z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div id="toolbar">
+    <button id="btnClose">返回</button>
+    <input id="flowName" type="text" placeholder="方案名称" />
+    <button id="btnTest">试跑</button>
+    <button id="btnSave">保存</button>
+  </div>
+  <div id="blocklyDiv"></div>
+  <div id="status">加载中…</div>
+  <script src="blockly_compressed.js"></script>
+  <script>Blockly.Msg = Blockly.Msg || {};</script>
+  <script src="msg/zh-hans.js"></script>
+  <script src="blocks_compressed.js"></script>
+  <script src="editor.js"></script>
+</body>
+</html>

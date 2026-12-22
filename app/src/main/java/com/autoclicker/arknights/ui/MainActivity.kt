@@ -28,6 +28,9 @@ import androidx.recyclerview.widget.RecyclerView
 import com.autoclicker.arknights.R
 import com.autoclicker.arknights.data.ClickPoint
 import com.autoclicker.arknights.data.ClickScheme
+import com.autoclicker.arknights.data.FlowLegacy
+import com.autoclicker.arknights.data.FlowScheme
+import com.autoclicker.arknights.data.isBasicActionFlow
 import com.autoclicker.arknights.data.OperationType
 import com.autoclicker.arknights.data.SettingsManager
 import com.autoclicker.arknights.databinding.ActivityMainBinding
@@ -39,6 +42,7 @@ import com.autoclicker.arknights.service.stop
 import com.autoclicker.arknights.service.showMiniWindowIfHidden
 import com.autoclicker.arknights.service.toggleRecording
 import com.autoclicker.arknights.service.showFullDailyBar
+import com.autoclicker.arknights.service.startFlowScheme
 import com.autoclicker.arknights.util.PermissionUtils
 import com.autoclicker.arknights.util.ScreenUtils
 import com.google.android.material.tabs.TabLayout
@@ -510,6 +514,10 @@ class MainActivity : AppCompatActivity() {
         binding.btnLoad.setOnClickListener {
             showLoadDialog()
         }
+
+        binding.btnFlowWorkshop.setOnClickListener {
+            startActivity(Intent(this, FlowListActivity::class.java))
+        }
         
         binding.btnExport.setOnClickListener {
             exportPoints()
@@ -541,8 +549,9 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(getString(R.string.confirm)) { _, _ ->
                 val name = etName.text.toString().trim()
                 if (name.isNotEmpty()) {
-                    val scheme = ClickScheme(name, points)
-                    settingsManager.saveScheme(scheme)
+                    val (w, h) = ScreenUtils.realSize(this)
+                    val blocks = FlowLegacy.pointsToBlocks(points, w, h)
+                    settingsManager.saveFlow(FlowScheme(name = name, blocks = blocks, source = "user"))
                     Toast.makeText(this, getString(R.string.scheme_save_success), Toast.LENGTH_SHORT).show()
                 }
             }
@@ -562,8 +571,8 @@ class MainActivity : AppCompatActivity() {
         val rvSchemes = dialogView.findViewById<RecyclerView>(R.id.rvSchemes)
         val tvEmptyHint = dialogView.findViewById<android.widget.TextView>(R.id.tvEmptyHint)
         
-        // 我的方案
-        val mySchemes = settingsManager.getAllSchemes()
+        // 我的方案（v3.61 积木流程）
+        val mySchemes = settingsManager.getAllFlows()
         
         // 创建对话框
         val dialog = AlertDialog.Builder(this)
@@ -574,12 +583,24 @@ class MainActivity : AppCompatActivity() {
         // 我的方案适配器
         val myAdapter = SchemeAdapter(
             schemes = mySchemes,
-            onItemClick = { scheme ->
-                floatingService?.loadScheme(scheme)
-                refreshPointList()
-                Toast.makeText(this@MainActivity, 
-                    "已加载: ${scheme.name} (${scheme.points.size}个点位)", 
-                    Toast.LENGTH_SHORT).show()
+            onItemClick = { flow ->
+                val (w, h) = ScreenUtils.realSize(this@MainActivity)
+                if (flow.blocks.isBasicActionFlow()) {
+                    val points = FlowLegacy.blocksToPoints(flow.blocks, w, h)
+                    floatingService?.loadScheme(ClickScheme(flow.name, points))
+                    refreshPointList()
+                    Toast.makeText(this@MainActivity,
+                        "已加载: ${flow.name} (${points.size}个点位)",
+                        Toast.LENGTH_SHORT).show()
+                } else {
+                    val service = floatingService
+                    if (service == null) {
+                        Toast.makeText(this@MainActivity, "悬浮窗服务未启动，请先开启无障碍服务", Toast.LENGTH_SHORT).show()
+                    } else {
+                        service.startFlowScheme(flow)
+                        Toast.makeText(this@MainActivity, "开始执行积木方案: ${flow.name}", Toast.LENGTH_SHORT).show()
+                    }
+                }
                 dialog.dismiss()
             }
         )

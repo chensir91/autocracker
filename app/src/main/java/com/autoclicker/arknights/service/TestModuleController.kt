@@ -469,7 +469,7 @@ internal fun FloatingWindowService.hideFullDailyBar() {
  * 创建 DailyRoutine 并绑定回调，供单模块测试与一键日常共用
  * @return 创建成功的实例，失败返回 null（已弹 Toast）
  */
-private fun FloatingWindowService.setupDailyRoutine(label: String): DailyRoutine? {
+internal fun FloatingWindowService.setupDailyRoutine(label: String): DailyRoutine? {
     val service = AutoClickAccessibilityService.instance
     if (service == null) {
         Toast.makeText(this, "无障碍服务未启动", Toast.LENGTH_SHORT).show()

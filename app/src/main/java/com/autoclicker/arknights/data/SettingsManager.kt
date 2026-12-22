@@ -9,7 +9,8 @@ import com.google.gson.Gson
  */
 class SettingsManager(context: Context) {
     
-    private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext: Context = context.applicationContext
+    private val prefs: SharedPreferences = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val gson = Gson()
     
     companion object {
@@ -18,6 +19,11 @@ class SettingsManager(context: Context) {
         private const val KEY_MAX_INTERVAL = "max_interval"
         private const val KEY_LOOP_COUNT = "loop_count"
         private const val KEY_SCHEMES = "schemes"
+        // v3.61 积木流程（我的方案新格式）；旧 schemes 键保持原样作为备份
+        private const val KEY_FLOWS = "flow_schemes_v1"
+        // 日常模块的积木覆盖（保存后直接覆盖内置模块）
+        private const val KEY_MODULE_FLOWS = "module_flows_v1"
+        private const val KEY_FLOWS_MIGRATED = "flows_migrated_v1"
         
         // 安全性设置
         private const val KEY_OFFSET_RANGE = "offset_range"
@@ -199,4 +205,132 @@ class SettingsManager(context: Context) {
         val height = prefs.getInt(KEY_SCREEN_HEIGHT, DEFAULT_HEIGHT)
         return Pair(width, height)
     }
+
+    // ==================== 积木流程（v3.61） ====================
+
+    /** 读取「我的方案」积木流程；首次调用时把旧点位方案迁移过来（旧 schemes 键不动） */
+    fun getAllFlows(): List<FlowScheme> {
+        val json = prefs.getString(KEY_FLOWS, null)
+        val existing = try {
+            if (json.isNullOrBlank()) emptyList()
+            else gson.fromJson(json, Array<FlowScheme>::class.java)?.toList() ?: emptyList()
+        } catch (e: Exception) {
+            debugLog("getAllFlows 解析失败: ${e.javaClass.simpleName}: ${e.message}")
+            emptyList()
+        }
+        if (!prefs.getBoolean(KEY_FLOWS_MIGRATED, false)) {
+            val migrated = migrateLegacySchemes()
+            if (migrated) {
+                // 迁移成功才标记，避免旧数据解析失败时误以为已迁移
+                prefs.edit().putBoolean(KEY_FLOWS_MIGRATED, true).apply()
+            }
+            return if (migrated) readFlowsRaw() else existing
+        }
+        return existing
+    }
+
+    private fun readFlowsRaw(): List<FlowScheme> {
+        return try {
+            val json = prefs.getString(KEY_FLOWS, null)
+            if (json.isNullOrBlank()) emptyList()
+            else gson.fromJson(json, Array<FlowScheme>::class.java)?.toList() ?: emptyList()
+        } catch (e: Exception) {
+            debugLog("readFlowsRaw 解析失败: ${e.message}")
+            emptyList()
+        }
+    }
+
+    /**
+     * 旧 ClickScheme（物理像素点位）→ FlowScheme（百分比积木）。
+     * 旧 key 不删除、不覆盖；解析失败时不动任何数据。
+     */
+    private fun migrateLegacySchemes(): Boolean {
+        val legacy = getAllSchemes()
+        if (readFailed) {
+            debugLog("迁移中止：旧方案解析失败，拒绝覆盖")
+            return false
+        }
+        if (legacy.isEmpty()) {
+            debugLog("迁移：旧方案为空，无需迁移")
+            return true
+        }
+        if (prefs.contains(KEY_FLOWS)) {
+            // 已经有新格式数据，说明之前迁过或用户已保存；不再重复迁移
+            debugLog("迁移跳过：新格式已存在")
+            return true
+        }
+        val (w, h) = com.autoclicker.arknights.util.ScreenUtils.realSize(appContext)
+        val flows = legacy.map { scheme ->
+            FlowScheme(
+                name = scheme.name,
+                blocks = FlowLegacy.pointsToBlocks(scheme.points, w, h),
+                createdAt = scheme.createdAt,
+                updatedAt = System.currentTimeMillis(),
+                source = "legacy"
+            )
+        }
+        val json = gson.toJson(flows)
+        prefs.edit().putString(KEY_FLOWS, json).apply()
+        debugLog("迁移完成：${flows.size} 个方案，屏幕 ${w}x${h}")
+        return true
+    }
+
+    /** 保存一个积木流程（同名替换） */
+    fun saveFlow(flow: FlowScheme) {
+        val flows = readFlowsRaw().toMutableList()
+        val idx = flows.indexOfFirst { it.name == flow.name }
+        val now = System.currentTimeMillis()
+        if (idx >= 0) {
+            flows[idx] = flow.copy(updatedAt = now)
+        } else {
+            flows.add(flow.copy(updatedAt = now))
+        }
+        prefs.edit().putString(KEY_FLOWS, gson.toJson(flows)).apply()
+    }
+
+    fun deleteFlow(name: String) {
+        val flows = readFlowsRaw().filter { it.name != name }
+        prefs.edit().putString(KEY_FLOWS, gson.toJson(flows)).apply()
+    }
+
+    // ==================== 日常模块积木覆盖 ====================
+
+    /** 读取全部模块覆盖；解析失败返回空（调用方回退到内置默认流程） */
+    fun getAllModuleFlows(): Map<String, ModuleFlow> {
+        val json = prefs.getString(KEY_MODULE_FLOWS, null)
+        if (json.isNullOrBlank()) return emptyMap()
+        return try {
+            val arr: Array<ModuleFlow>? = gson.fromJson(json, Array<ModuleFlow>::class.java)
+            arr?.associateBy { it.module } ?: emptyMap()
+        } catch (e: Exception) {
+            debugLog("getAllModuleFlows 解析失败: ${e.message}")
+            emptyMap()
+        }
+    }
+
+    fun getModuleFlow(module: String): ModuleFlow? = getAllModuleFlows()[module]
+
+    /** 保存某个模块的积木流程（直接覆盖内置模块的执行流程） */
+    fun saveModuleFlow(module: String, blocks: List<FlowBlock>) {
+        val map = getAllModuleFlows().toMutableMap()
+        map[module] = ModuleFlow(module, blocks, System.currentTimeMillis())
+        prefs.edit().putString(KEY_MODULE_FLOWS, gson.toJson(map.values.toList())).apply()
+    }
+
+    /** 恢复内置默认模块流程 */
+    fun resetModuleFlow(module: String) {
+        val map = getAllModuleFlows().toMutableMap()
+        if (map.remove(module) != null) {
+            prefs.edit().putString(KEY_MODULE_FLOWS, gson.toJson(map.values.toList())).apply()
+        }
+    }
+
+    fun resetAllModuleFlows() {
+        prefs.edit().remove(KEY_MODULE_FLOWS).apply()
+    }
+
+    /** 原始流程 JSON（诊断用） */
+    fun rawFlowsJson(): String? = prefs.getString(KEY_FLOWS, null)
+    fun rawModuleFlowsJson(): String? = prefs.getString(KEY_MODULE_FLOWS, null)
+
 }

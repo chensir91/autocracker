@@ -7,15 +7,15 @@ import android.widget.ImageButton
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.autoclicker.arknights.R
-import com.autoclicker.arknights.data.ClickScheme
+import com.autoclicker.arknights.data.FlowScheme
 
 /**
  * 我的方案适配器
  */
 class SchemeAdapter(
-    private var schemes: List<ClickScheme>,
-    private val onItemClick: (ClickScheme) -> Unit,
-    private val onDeleteClick: ((ClickScheme) -> Unit)? = null
+    private var schemes: List<FlowScheme>,
+    private val onItemClick: (FlowScheme) -> Unit,
+    private val onDeleteClick: ((FlowScheme) -> Unit)? = null
 ) : RecyclerView.Adapter<SchemeAdapter.SchemeViewHolder>() {
     
     inner class SchemeViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
@@ -42,7 +42,7 @@ class SchemeAdapter(
         val dateStr = dateFormat.format(java.util.Date(scheme.createdAt))
         holder.tvDesc.text = dateStr
         
-        holder.tvPoints.text = "${scheme.points.size} 个步骤"
+        holder.tvPoints.text = "${countBlocks(scheme.blocks)} 个积木"
         
         holder.btnLoad.setOnClickListener {
             onItemClick(scheme)
@@ -63,6 +63,16 @@ class SchemeAdapter(
     }
     
     override fun getItemCount(): Int = schemes.size
+
+    private fun countBlocks(blocks: List<com.autoclicker.arknights.data.FlowBlock>): Int {
+        var n = 0
+        for (b in blocks) {
+            n += 1
+            n += countBlocks(b.children)
+            n += countBlocks(b.elseChildren)
+        }
+        return n
+    }
     
     /**
      * 更新方案列表
