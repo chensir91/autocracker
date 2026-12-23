@@ -22,9 +22,9 @@ class SettingsManager(context: Context) {
         // v3.61 积木流程（我的方案新格式）；旧 schemes 键保持原样作为备份
         private const val KEY_FLOWS = "flow_schemes_v1"
         // 日常模块的积木覆盖（保存后直接覆盖内置模块）
-        private const val KEY_MODULE_FLOWS = "module_flows_v1"
+        private const val KEY_MODULE_FLOWS = "module_flows_v2"
         private const val KEY_FLOWS_MIGRATED = "flows_migrated_v1"
-        private const val KEY_FLOWS_REPAIR = "flows_repair_v1"
+        private const val KEY_FLOWS_REPAIR = "flows_repair_v2"
         
         // 安全性设置
         private const val KEY_OFFSET_RANGE = "offset_range"
@@ -267,7 +267,11 @@ class SettingsManager(context: Context) {
             }
         }
         if (modChanged) prefs.edit().putString(KEY_MODULE_FLOWS, gson.toJson(mods.values.toList())).apply()
-        prefs.edit().putBoolean(KEY_FLOWS_REPAIR, true).apply()
+        // v3.65：旧版（粗粒度阶段积木）保存的模块覆盖全部废弃，回到新的逐步骤积木默认流程
+        prefs.edit()
+            .remove("module_flows_v1")
+            .putBoolean(KEY_FLOWS_REPAIR, true)
+            .apply()
     }
 
 

@@ -1,25 +1,29 @@
-/* autocracker 积木编辑器（v3.61）
+/* autocracker 积木编辑器（v3.65）
  * 使用离线 Blockly；积木 type 与 Kotlin 端 FlowTypes 一致。
  * 与 Android 通信：
  *   window.Android.onEditorReady()
  *   window.Android.onSave(name, flowJson)
  *   window.Android.onTestRun(name, flowJson)
- *   window.Android.onClose()
+ *   window.Android.onClose(json, name)   // json 为空表示没改动
+ *   window.Android.onFlowChanged(json, name)  // 真正编辑时的草稿
  * 由 Android 调用：
  *   editor.loadFlow(blocksJson, name, canTest)
  *   editor.getFlowJson()
+ *   editor.getDirtyJson()
  */
 (function () {
   'use strict';
 
-  function simple(type, label, fields, colour, opts) {
-    var args = fields.map(function (f) {
-      if (f.options) {
-        return { type: 'field_dropdown', name: f.name, options: f.options };
-      }
-      return { type: 'field_input', name: f.name, text: f.text || '' };
-    });
-    var def = {
+  function fieldInput(name, text) {
+    return { type: 'field_input', name: name, text: text || '' };
+  }
+
+  function dropdown(name, options) {
+    return { type: 'field_dropdown', name: name, options: options };
+  }
+
+  function simple(type, label, args, colour) {
+    return {
       type: type,
       message0: label,
       args0: args,
@@ -28,19 +32,9 @@
       nextStatement: null,
       tooltip: ''
     };
-    if (opts) {
-      for (var k in opts) def[k] = opts[k];
-    }
-    return def;
   }
 
-  function condition(type, label, fields, colour) {
-    var args = (fields || []).map(function (f) {
-      if (f.options) {
-        return { type: 'field_dropdown', name: f.name, options: f.options };
-      }
-      return { type: 'field_input', name: f.name, text: f.text || '' };
-    });
+  function condition(type, label, args, colour) {
     return {
       type: type,
       message0: label,
@@ -64,7 +58,9 @@
     ['公招空槽蓝', '公招空槽蓝'],
     ['公招确认蓝', '公招确认蓝'],
     ['购买物品橙', '购买物品橙'],
-    ['任务收集蓝', '任务收集蓝']
+    ['任务收集蓝', '任务收集蓝'],
+    ['NEW红', 'NEW红'],
+    ['快捷置入橙', '快捷置入橙']
   ];
 
   var MODULE_OPTIONS = [
@@ -80,85 +76,108 @@
     ['领任务', 'MISSION']
   ];
 
-  var ACTION_COLOUR = 210;
-  var RECOG_COLOUR = 160;
-  var CTRL_COLOUR = 45;
+  var ON_MISSING = [['跳过', 'skip'], ['点兜底坐标', 'fallback'], ['报错停止', 'error']];
+  var ON_MISSING_LOOP = [['跳过', 'skip'], ['跳出循环', 'break'], ['报错停止', 'error']];
+
+  var ACTION = 210;
+  var RECOG = 160;
+  var CTRL = 45;
   var MODULE_COLOUR = 280;
 
   var defs = [
-    // ---------- 动作 ----------
+    // ============ 动作 ============
     simple('ac_click', '点击 x:%1 y:%2', [
-      { name: 'x', text: '50' }, { name: 'y', text: '50' }
-    ], ACTION_COLOUR),
+      fieldInput('x', '50'), fieldInput('y', '50')
+    ], ACTION),
     simple('ac_long_press', '长按 x:%1 y:%2 %3 毫秒', [
-      { name: 'x', text: '50' }, { name: 'y', text: '50' }, { name: 'duration', text: '500' }
-    ], ACTION_COLOUR),
+      fieldInput('x', '50'), fieldInput('y', '50'), fieldInput('duration', '500')
+    ], ACTION),
     simple('ac_wait', '等待 %1 毫秒', [
-      { name: 'ms', text: '1000' }
-    ], ACTION_COLOUR),
+      fieldInput('ms', '1000')
+    ], ACTION),
     simple('ac_swipe', '滑动 (%1,%2) → (%3,%4) %5 毫秒', [
-      { name: 'x', text: '50' }, { name: 'y', text: '50' },
-      { name: 'end_x', text: '50' }, { name: 'end_y', text: '30' },
-      { name: 'duration', text: '300' }
-    ], ACTION_COLOUR),
+      fieldInput('x', '50'), fieldInput('y', '50'),
+      fieldInput('end_x', '50'), fieldInput('end_y', '30'), fieldInput('duration', '300')
+    ], ACTION),
     simple('ac_drag', '长按拖动 (%1,%2) → (%3,%4) %5 毫秒', [
-      { name: 'x', text: '50' }, { name: 'y', text: '50' },
-      { name: 'end_x', text: '50' }, { name: 'end_y', text: '30' },
-      { name: 'duration', text: '500' }
-    ], ACTION_COLOUR),
+      fieldInput('x', '50'), fieldInput('y', '50'),
+      fieldInput('end_x', '50'), fieldInput('end_y', '30'), fieldInput('duration', '500')
+    ], ACTION),
     simple('ac_multi_click', '连点 x:%1 y:%2 %3 次 间隔 %4 毫秒', [
-      { name: 'x', text: '50' }, { name: 'y', text: '50' },
-      { name: 'count', text: '2' }, { name: 'interval', text: '300' }
-    ], ACTION_COLOUR),
+      fieldInput('x', '50'), fieldInput('y', '50'),
+      fieldInput('count', '2'), fieldInput('interval', '300')
+    ], ACTION),
     simple('ac_wait_pixel', '等待颜色 %1 在 (%2,%3) 容差 %4 最多 %5 毫秒', [
-      { name: 'color', text: '#FFFFFFFF' },
-      { name: 'x', text: '50' }, { name: 'y', text: '50' },
-      { name: 'tolerance', text: '30' }, { name: 'timeout', text: '30000' }
-    ], RECOG_COLOUR),
-    simple('ac_press_back', '按返回键', [], ACTION_COLOUR),
+      fieldInput('color', '#FFFFFFFF'),
+      fieldInput('x', '50'), fieldInput('y', '50'),
+      fieldInput('tolerance', '30'), fieldInput('timeout', '30000')
+    ], RECOG),
+    simple('ac_press_back', '按返回键', [], ACTION),
     simple('ac_log', '日志：%1', [
-      { name: 'text', text: '说明文字' }
-    ], ACTION_COLOUR),
+      fieldInput('text', '说明文字')
+    ], ACTION),
 
-    // ---------- 识别 / 等待 ----------
-    simple('ac_wait_ocr', '等待文字「%1」 区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
-      { name: 'text', text: '基建' }, { name: 'area', text: '0,0,100,100' },
-      { name: 'timeout', text: '30000' }, { name: 'interval', text: '500' }
-    ], RECOG_COLOUR),
-    simple('ac_click_ocr', '点击文字「%1」 区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
-      { name: 'text', text: '基建' }, { name: 'area', text: '0,0,100,100' },
-      { name: 'timeout', text: '30000' }, { name: 'interval', text: '500' }
-    ], RECOG_COLOUR),
-    simple('ac_click_ocr_confirmed', '确认文字「%1」 区域 %2 后点击 (%3,%4) 最多 %5 毫秒', [
-      { name: 'text', text: '首页' }, { name: 'area', text: '0,0,100,100' },
-      { name: 'x', text: '10' }, { name: 'y', text: '4' },
-      { name: 'timeout', text: '5000' }
-    ], RECOG_COLOUR),
-    simple('ac_click_color', '颜色搜索点击 %1 区域 %2 兜底 (%3,%4)', [
-      { name: 'rule', options: RULE_OPTIONS },
-      { name: 'area', text: '0,0,100,100' },
-      { name: 'fallback_x', text: '' }, { name: 'fallback_y', text: '' }
-    ], RECOG_COLOUR),
+    // ============ 识别 / 等待 ============
+    simple('ac_wait_ocr', '等待文字「%1」区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
+      fieldInput('text', '基建'), fieldInput('area', '0,0,100,100'),
+      fieldInput('timeout', '30000'), fieldInput('interval', '500')
+    ], RECOG),
+    simple('ac_click_ocr', '点击文字「%1」区域 %2 最多 %3 毫秒 每 %4 毫秒；找不到 %5 坐标 %6,%7', [
+      fieldInput('text', '基建'), fieldInput('area', '0,0,100,100'),
+      fieldInput('timeout', '30000'), fieldInput('interval', '500'),
+      dropdown('on_missing', ON_MISSING), fieldInput('fx', ''), fieldInput('fy', '')
+    ], RECOG),
+    simple('ac_click_ocr_confirmed', '确认文字「%1」区域 %2 后点击 (%3,%4) 最多 %5 毫秒', [
+      fieldInput('text', '首页'), fieldInput('area', '0,0,100,100'),
+      fieldInput('x', '10'), fieldInput('y', '4'), fieldInput('timeout', '5000')
+    ], RECOG),
+    simple('ac_click_color', '颜色搜索点击 %1 区域 %2 最多 %3 毫秒 每 %4 毫秒（密度≥%5 排除 %6）；找不到 %7 坐标 %8,%9', [
+      dropdown('rule', RULE_OPTIONS), fieldInput('area', '0,0,100,100'),
+      fieldInput('timeout', '0'), fieldInput('interval', '300'),
+      fieldInput('min', ''), fieldInput('exclude', ''),
+      dropdown('on_missing', ON_MISSING), fieldInput('fx', ''), fieldInput('fy', '')
+    ], RECOG),
     simple('ac_wait_color', '等待颜色 %1 区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
-      { name: 'rule', options: RULE_OPTIONS },
-      { name: 'area', text: '0,0,100,100' },
-      { name: 'timeout', text: '30000' }, { name: 'interval', text: '500' }
-    ], RECOG_COLOUR),
+      dropdown('rule', RULE_OPTIONS), fieldInput('area', '0,0,100,100'),
+      fieldInput('timeout', '30000'), fieldInput('interval', '500')
+    ], RECOG),
+    simple('ac_click_ocr_or_color', '点文字「%1」区域 %2 最多 %3 毫秒；否则点颜色 %4 区域 %5（等 %6 毫秒再试）；都没有 %7', [
+      fieldInput('text', '访问下位'), fieldInput('ocr_area', '75,74,100,96'),
+      fieldInput('timeout', '10000'), dropdown('rule', RULE_OPTIONS),
+      fieldInput('color_area', '85,88,97,97'), fieldInput('retry_ms', '0'),
+      dropdown('on_missing', ON_MISSING_LOOP)
+    ], RECOG),
+    simple('ac_click_special_tag', '点击优先标签（高级资深干员>…）', [], RECOG),
     simple('ac_wait_loading', '等游戏加载完，最多 %1 毫秒', [
-      { name: 'timeout', text: '90000' }
-    ], RECOG_COLOUR),
+      fieldInput('timeout', '90000')
+    ], RECOG),
     simple('ac_wait_battle_end', '等「行动结束」，最多 %1 毫秒', [
-      { name: 'timeout', text: '120000' }
-    ], RECOG_COLOUR),
+      fieldInput('timeout', '120000')
+    ], RECOG),
     simple('ac_wait_main_screen', '等主界面，最多 %1 毫秒', [
-      { name: 'timeout', text: '4000' }
-    ], RECOG_COLOUR),
-    simple('ac_ensure_screen', '确认界面「%1」 特征 %2 最多 %3 毫秒', [
-      { name: 'desc', text: '主界面' }, { name: 'features', text: '任务|55,74,68,93;基建|71,78,82,95' },
-      { name: 'timeout', text: '30000' }
-    ], RECOG_COLOUR),
+      fieldInput('timeout', '4000')
+    ], RECOG),
+    simple('ac_ensure_screen', '确认界面「%1」特征 %2 最多 %3 毫秒', [
+      fieldInput('desc', '主界面'),
+      fieldInput('features', '任务|55,74,68,93;基建|71,78,82,95'),
+      fieldInput('timeout', '30000')
+    ], RECOG),
 
-    // ---------- 控制 ----------
+    {
+      type: 'ac_number',
+      message0: '数字 %1',
+      args0: [fieldInput('value', '0')],
+      colour: RECOG,
+      output: 'Number'
+    },
+    {
+      type: 'ac_round',
+      message0: '第几轮',
+      colour: RECOG,
+      output: 'Number'
+    },
+
+    // ============ 控制 ============
     {
       type: 'ac_if', message0: '如果 %1', args0: [
         { type: 'input_value', name: 'COND', check: 'Boolean' }
@@ -166,112 +185,101 @@
         { type: 'input_statement', name: 'DO' }
       ], message2: '否则 %1', args2: [
         { type: 'input_statement', name: 'ELSE' }
-      ], colour: CTRL_COLOUR, previousStatement: null, nextStatement: null
+      ], colour: CTRL, previousStatement: null, nextStatement: null
     },
     {
-      type: 'ac_while', message0: '当 %1 成立时重复执行 %2', args0: [
-        { type: 'input_value', name: 'COND', check: 'Boolean' },
+      type: 'ac_while', message0: '当 %1 成立时重复', args0: [
+        { type: 'input_value', name: 'COND', check: 'Boolean' }
+      ], message1: '执行 %1', args1: [
         { type: 'input_statement', name: 'DO' }
-      ], colour: CTRL_COLOUR, previousStatement: null, nextStatement: null
+      ], colour: CTRL, previousStatement: null, nextStatement: null
     },
     {
       type: 'ac_repeat', message0: '重复 %1 次', args0: [
-        { type: 'field_input', name: 'times', text: '3' }
+        fieldInput('times', '3')
       ], message1: '执行 %1', args1: [
         { type: 'input_statement', name: 'DO' }
-      ], colour: CTRL_COLOUR, previousStatement: null, nextStatement: null
+      ], colour: CTRL, previousStatement: null, nextStatement: null
     },
-    simple('ac_break', '跳出循环', [], CTRL_COLOUR),
-    simple('ac_stop', '停止流程', [], CTRL_COLOUR),
+    simple('ac_break', '跳出循环', [], CTRL),
+    simple('ac_end_module', '结束本模块（继续下一步）', [], CTRL),
+    simple('ac_stop', '报错并停止流程', [], CTRL),
     simple('ac_call_module', '执行模块 %1', [
-      { name: 'module', options: MODULE_OPTIONS }
+      dropdown('module', MODULE_OPTIONS)
     ], MODULE_COLOUR),
 
-    // ---------- 条件 ----------
-    condition('cond_ocr_exists', '识别到文字「%1」 区域 %2', [
-      { name: 'text', text: '基建' }, { name: 'area', text: '0,0,100,100' }
+    // ============ 条件 ============
+    condition('cond_ocr_exists', '识别到文字「%1」区域 %2', [
+      fieldInput('text', '基建'), fieldInput('area', '0,0,100,100')
     ]),
-    condition('cond_ocr_wait', '等到文字「%1」 区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
-      { name: 'text', text: '基建' }, { name: 'area', text: '0,0,100,100' },
-      { name: 'timeout', text: '30000' }, { name: 'interval', text: '500' }
+    condition('cond_ocr_wait', '等到文字「%1」区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
+      fieldInput('text', '基建'), fieldInput('area', '0,0,100,100'),
+      fieldInput('timeout', '30000'), fieldInput('interval', '500')
+    ]),
+    condition('cond_ocr_wait_any', '等到文字之一「%1」（|分隔）区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
+      fieldInput('text', '获得物资|获得信用'), fieldInput('area', '20,10,80,40'),
+      fieldInput('timeout', '3000'), fieldInput('interval', '300')
     ]),
     condition('cond_color_exists', '识别到颜色 %1 区域 %2', [
-      { name: 'rule', options: RULE_OPTIONS }, { name: 'area', text: '0,0,100,100' }
+      dropdown('rule', RULE_OPTIONS), fieldInput('area', '0,0,100,100')
     ]),
     condition('cond_color_wait', '等到颜色 %1 区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
-      { name: 'rule', options: RULE_OPTIONS }, { name: 'area', text: '0,0,100,100' },
-      { name: 'timeout', text: '30000' }, { name: 'interval', text: '500' }
+      dropdown('rule', RULE_OPTIONS), fieldInput('area', '0,0,100,100'),
+      fieldInput('timeout', '30000'), fieldInput('interval', '500')
     ]),
     condition('cond_color_ratio', '颜色 %1 区域 %2 占比超过 %3', [
-      { name: 'rule', options: RULE_OPTIONS }, { name: 'area', text: '0,0,100,100' },
-      { name: 'min', text: '0.2' }
+      dropdown('rule', RULE_OPTIONS), fieldInput('area', '0,0,100,100'),
+      fieldInput('min', '0.2')
+    ]),
+    condition('cond_color_dense', '颜色 %1 在区域 %2（多个用;分隔）密集出现 密度≥%3 排除 %4', [
+      dropdown('rule', RULE_OPTIONS), fieldInput('areas', '0,0,100,100'),
+      fieldInput('min', '0.08'), fieldInput('exclude', '')
     ]),
     condition('cond_brightness', '区域 %1 平均亮度 %2 %3', [
-      { name: 'area', text: '0,0,100,100' },
-      { name: 'op', options: [['大于', '>'], ['小于', '<']] },
-      { name: 'value', text: '170' }
+      fieldInput('area', '0,0,100,100'),
+      dropdown('op', [['大于', '>'], ['小于', '<']]),
+      fieldInput('value', '170')
     ]),
     condition('cond_main_screen', '当前在主界面', []),
     condition('cond_loading', '当前是加载画面', []),
+    condition('cond_special_tag_exists', '识别到优先标签', []),
+    condition('cond_refresh_available', '「刷新标签」可用（次数未用完）', []),
+    {
+      type: 'cond_num_cmp', message0: '数值 %1 %2 数值 %3', args0: [
+        { type: 'input_value', name: 'A', check: 'Number' },
+        dropdown('op', [['≥', 'ge'], ['≤', 'le'], ['>', 'gt'], ['<', 'lt'], ['=', 'eq']]),
+        { type: 'input_value', name: 'B', check: 'Number' }
+      ], colour: RECOG, output: 'Boolean'
+    },
+    {
+      type: 'cond_ocr_num_cmp',
+      message0: 'OCR数字（%1 区域 %2）%3 OCR数字（%4 区域 %5）', args0: [
+        dropdown('mode_a', [['第一个数字', 'first'], ['卡片价（最右块）', 'card']]),
+        fieldInput('area_a', '90,2,98,8.5'),
+        dropdown('op', [['>', 'gt'], ['≥', 'ge'], ['<', 'lt'], ['≤', 'le']]),
+        dropdown('mode_b', [['第一个数字', 'first'], ['卡片价（最右块）', 'card']]),
+        fieldInput('area_b', '90,2,98,8.5')
+      ], colour: RECOG, output: 'Boolean'
+    },
     {
       type: 'cond_and', message0: '%1 且 %2', args0: [
         { type: 'input_value', name: 'A', check: 'Boolean' },
         { type: 'input_value', name: 'B', check: 'Boolean' }
-      ], colour: 160, output: 'Boolean'
+      ], colour: RECOG, output: 'Boolean'
     },
     {
       type: 'cond_or', message0: '%1 或 %2', args0: [
         { type: 'input_value', name: 'A', check: 'Boolean' },
         { type: 'input_value', name: 'B', check: 'Boolean' }
-      ], colour: 160, output: 'Boolean'
+      ], colour: RECOG, output: 'Boolean'
     },
     {
       type: 'cond_not', message0: '不是 %1', args0: [
         { type: 'input_value', name: 'A', check: 'Boolean' }
-      ], colour: 160, output: 'Boolean'
+      ], colour: RECOG, output: 'Boolean'
     },
     condition('cond_true', '真', []),
-    condition('cond_false', '假', []),
-
-    // ---------- 日常模块步骤 ----------
-    simple('ac_enter_base', '进基建（识别文字，兜底坐标）', [], MODULE_COLOUR),
-    simple('ac_clear_popups_daily_ration', '领取「今日配给」', [], MODULE_COLOUR),
-    simple('ac_clear_popups_loop', '清弹窗循环（找 X / 进基建）', [], MODULE_COLOUR),
-    simple('ac_base_bell', '点蓝底铃铛展开底栏', [], MODULE_COLOUR),
-    simple('ac_base_bar_items', '底栏按名字逐个收取', [], MODULE_COLOUR),
-    simple('ac_base_meeting_room', '点「会客室」', [], MODULE_COLOUR),
-    simple('ac_clue_click_collect', '点「收集中」', [], MODULE_COLOUR),
-    simple('ac_clue_open_board', '打开线索面板', [], MODULE_COLOUR),
-    simple('ac_clue_top_receive', '线索上面按钮领取 NEW', [], MODULE_COLOUR),
-    simple('ac_clue_mid_take', '线索中间按钮全部收取', [], MODULE_COLOUR),
-    simple('ac_clue_quick_insert', '快捷置入（橙色才点）', [], MODULE_COLOUR),
-    simple('ac_clue_unlock', '解锁线索（亮才点）', [], MODULE_COLOUR),
-    simple('ac_clue_confirm_room', '确认回到会客室', [], MODULE_COLOUR),
-    simple('ac_friend_entry', '点「好友」', [], MODULE_COLOUR),
-    simple('ac_friend_list', '点「好友列表」', [], MODULE_COLOUR),
-    simple('ac_friend_row1', '点第一行倒数第二个按钮', [], MODULE_COLOUR),
-    simple('ac_friend_visits', '循环访问下位', [], MODULE_COLOUR),
-    simple('ac_friend_finish_nav', '好友访问收尾（小房子→公开招募）', [], MODULE_COLOUR),
-    simple('ac_recruit_wait_screen', '确认公招列表界面', [], MODULE_COLOUR),
-    simple('ac_recruit_collect', '领取 4 个已完成招募', [], MODULE_COLOUR),
-    simple('ac_recruit_open_slots', '开 4 个空位招募', [], MODULE_COLOUR),
-    simple('ac_credit_enter', '进入信用交易所', [], MODULE_COLOUR),
-    simple('ac_credit_collect', '收取信用', [], MODULE_COLOUR),
-    simple('ac_credit_buy_top', '上排 5 格从右到左买', [], MODULE_COLOUR),
-    simple('ac_credit_buy_bottom', '下排 5 格从左到右买', [], MODULE_COLOUR),
-    simple('ac_dismiss_obtain_popup', '点掉「获得物资」弹窗，最多 %1 毫秒', [
-      { name: 'timeout', text: '3000' }
-    ], MODULE_COLOUR),
-    simple('ac_mission_enter', '进入任务页', [], MODULE_COLOUR),
-    simple('ac_mission_collect_daily', '日常任务收集全部', [], MODULE_COLOUR),
-    simple('ac_mission_weekly_tab', '切到周常任务', [], MODULE_COLOUR),
-    simple('ac_mission_collect_weekly', '周常任务收集全部', [], MODULE_COLOUR),
-    simple('ac_enter_game_start', '等 START 并点击', [], MODULE_COLOUR),
-    simple('ac_enter_game_wake', '等「开始唤醒」并点击', [], MODULE_COLOUR),
-    simple('ac_battle_nav_to_1_7', '导航到 1-7 关卡详情', [], MODULE_COLOUR),
-    simple('ac_battle_enter', '开始行动并进入编队', [], MODULE_COLOUR),
-    simple('ac_battle_wait_end', '等战斗结束', [], MODULE_COLOUR),
-    simple('ac_battle_return_home', '战后继续并返回主界面', [], MODULE_COLOUR)
+    condition('cond_false', '假', [])
   ];
 
   Blockly.defineBlocksWithJsonArray(defs);
@@ -280,7 +288,7 @@
     kind: 'categoryToolbox',
     contents: [
       {
-        kind: 'category', name: '动作', colour: String(ACTION_COLOUR),
+        kind: 'category', name: '动作', colour: String(ACTION),
         contents: [
           { kind: 'block', type: 'ac_click' },
           { kind: 'block', type: 'ac_long_press' },
@@ -288,94 +296,63 @@
           { kind: 'block', type: 'ac_swipe' },
           { kind: 'block', type: 'ac_drag' },
           { kind: 'block', type: 'ac_multi_click' },
+          { kind: 'block', type: 'ac_wait_pixel' },
           { kind: 'block', type: 'ac_press_back' },
           { kind: 'block', type: 'ac_log' }
         ]
       },
       {
-        kind: 'category', name: '识别', colour: String(RECOG_COLOUR),
+        kind: 'category', name: '识别', colour: String(RECOG),
         contents: [
           { kind: 'block', type: 'ac_wait_ocr' },
           { kind: 'block', type: 'ac_click_ocr' },
           { kind: 'block', type: 'ac_click_ocr_confirmed' },
           { kind: 'block', type: 'ac_click_color' },
+          { kind: 'block', type: 'ac_click_ocr_or_color' },
           { kind: 'block', type: 'ac_wait_color' },
-          { kind: 'block', type: 'ac_wait_pixel' },
+          { kind: 'block', type: 'ac_click_special_tag' },
           { kind: 'block', type: 'ac_wait_loading' },
-          { kind: 'block', type: 'ac_wait_main_screen' },
           { kind: 'block', type: 'ac_wait_battle_end' },
+          { kind: 'block', type: 'ac_wait_main_screen' },
           { kind: 'block', type: 'ac_ensure_screen' }
         ]
       },
       {
-        kind: 'category', name: '控制', colour: String(CTRL_COLOUR),
+        kind: 'category', name: '控制', colour: String(CTRL),
         contents: [
           { kind: 'block', type: 'ac_if' },
           { kind: 'block', type: 'ac_while' },
           { kind: 'block', type: 'ac_repeat' },
           { kind: 'block', type: 'ac_break' },
+          { kind: 'block', type: 'ac_end_module' },
           { kind: 'block', type: 'ac_stop' },
           { kind: 'block', type: 'ac_call_module' }
         ]
       },
       {
-        kind: 'category', name: '条件', colour: '160',
+        kind: 'category', name: '条件', colour: String(RECOG),
         contents: [
           { kind: 'block', type: 'cond_ocr_exists' },
           { kind: 'block', type: 'cond_ocr_wait' },
+          { kind: 'block', type: 'cond_ocr_wait_any' },
           { kind: 'block', type: 'cond_color_exists' },
           { kind: 'block', type: 'cond_color_wait' },
           { kind: 'block', type: 'cond_color_ratio' },
+          { kind: 'block', type: 'cond_color_dense' },
           { kind: 'block', type: 'cond_brightness' },
           { kind: 'block', type: 'cond_main_screen' },
           { kind: 'block', type: 'cond_loading' },
+          { kind: 'block', type: 'cond_special_tag_exists' },
+          { kind: 'block', type: 'cond_refresh_available' },
+          { kind: 'block', type: 'cond_num_cmp' },
+          { kind: 'block', type: 'cond_ocr_num_cmp' },
           { kind: 'block', type: 'cond_and' },
           { kind: 'block', type: 'cond_or' },
           { kind: 'block', type: 'cond_not' },
           { kind: 'block', type: 'cond_true' },
-          { kind: 'block', type: 'cond_false' }
-        ]
-      },
-      {
-        kind: 'category', name: '日常模块', colour: String(MODULE_COLOUR),
-        contents: [
-          { kind: 'block', type: 'ac_call_module' },
-          { kind: 'block', type: 'ac_enter_game_start' },
-          { kind: 'block', type: 'ac_enter_game_wake' },
-          { kind: 'block', type: 'ac_enter_base' },
-          { kind: 'block', type: 'ac_clear_popups_daily_ration' },
-          { kind: 'block', type: 'ac_clear_popups_loop' },
-          { kind: 'block', type: 'ac_base_bell' },
-          { kind: 'block', type: 'ac_base_bar_items' },
-          { kind: 'block', type: 'ac_base_meeting_room' },
-          { kind: 'block', type: 'ac_clue_click_collect' },
-          { kind: 'block', type: 'ac_clue_open_board' },
-          { kind: 'block', type: 'ac_clue_top_receive' },
-          { kind: 'block', type: 'ac_clue_mid_take' },
-          { kind: 'block', type: 'ac_clue_quick_insert' },
-          { kind: 'block', type: 'ac_clue_unlock' },
-          { kind: 'block', type: 'ac_clue_confirm_room' },
-          { kind: 'block', type: 'ac_friend_entry' },
-          { kind: 'block', type: 'ac_friend_list' },
-          { kind: 'block', type: 'ac_friend_row1' },
-          { kind: 'block', type: 'ac_friend_visits' },
-          { kind: 'block', type: 'ac_friend_finish_nav' },
-          { kind: 'block', type: 'ac_recruit_wait_screen' },
-          { kind: 'block', type: 'ac_recruit_collect' },
-          { kind: 'block', type: 'ac_recruit_open_slots' },
-          { kind: 'block', type: 'ac_credit_enter' },
-          { kind: 'block', type: 'ac_credit_collect' },
-          { kind: 'block', type: 'ac_credit_buy_top' },
-          { kind: 'block', type: 'ac_credit_buy_bottom' },
-          { kind: 'block', type: 'ac_dismiss_obtain_popup' },
-          { kind: 'block', type: 'ac_mission_enter' },
-          { kind: 'block', type: 'ac_mission_collect_daily' },
-          { kind: 'block', type: 'ac_mission_weekly_tab' },
-          { kind: 'block', type: 'ac_mission_collect_weekly' },
-          { kind: 'block', type: 'ac_battle_nav_to_1_7' },
-          { kind: 'block', type: 'ac_battle_enter' },
-          { kind: 'block', type: 'ac_battle_wait_end' },
-          { kind: 'block', type: 'ac_battle_return_home' }
+          { kind: 'block', type: 'cond_false' },
+          { kind: 'block', type: 'ac_number' },
+          { kind: 'block', type: 'ac_round' }
         ]
       }
     ]
@@ -388,6 +365,7 @@
     horizontalLayout: false,
     trashcan: true,
     sounds: false,
+    media: 'media/',
     zoom: { controls: true, wheel: true, startScale: 0.85, maxScale: 1.5, minScale: 0.4 },
     grid: { spacing: 24, length: 3, colour: '#cfd8dc', snap: true },
     move: { scrollbars: true, drag: true, wheel: true }
@@ -397,6 +375,13 @@
   var canTest = false;
   var saveTimer = null;
   var lastSentJson = '';
+  var loadingFlow = false;
+  var dirty = false;
+
+  function hideLoading() {
+    var el = document.getElementById('loading');
+    if (el) el.style.display = 'none';
+  }
 
   function getFields(block) {
     var fields = {};
@@ -426,7 +411,7 @@
     var list = [];
     var b = block;
     var guard = 0;
-    while (b && guard < 1000) {
+    while (b && guard < 2000) {
       list.push(blockToFlow(b));
       b = b.getNextBlock();
       guard++;
@@ -489,6 +474,35 @@
     return out;
   }
 
+  function knownBlock(type) {
+    return !!(Blockly.Blocks && Blockly.Blocks[type]);
+  }
+
+  // 过滤掉已删除的旧积木（例如 v3.61~v3.64 的日常模块阶段积木）
+  function sanitizeBlocks(blocks) {
+    if (!blocks || !blocks.length) return [];
+    var out = [];
+    blocks.forEach(function (b) {
+      if (!b || !knownBlock(b.type)) return;
+      var c = { id: b.id, type: b.type, fields: b.fields || {} };
+      if (b.disabled) c.disabled = true;
+      if (b.children) c.children = sanitizeBlocks(b.children);
+      if (b.elseChildren) c.elseChildren = sanitizeBlocks(b.elseChildren);
+      if (b.cond && knownBlock(b.cond.type)) c.cond = sanitizeCond(b.cond);
+      out.push(c);
+    });
+    return out;
+  }
+
+  function sanitizeCond(c) {
+    if (!c || !knownBlock(c.type)) return null;
+    var out = { type: c.type, fields: c.fields || {} };
+    if (c.args) {
+      out.args = c.args.map(sanitizeCond).filter(function (x) { return !!x; });
+    }
+    return out;
+  }
+
   function getFlowJson() {
     return JSON.stringify(workspaceToFlow());
   }
@@ -512,11 +526,6 @@
     }, 800);
   }
 
-  // 只有真正的编辑才置 dirty；加载流程期间的 change 事件全部忽略，
-  // 避免「点开看一眼就返回」被误判成修改并自动保存。
-  var loadingFlow = false;
-  var dirty = false;
-
   workspace.addChangeListener(function (e) {
     if (loadingFlow) return;
     if (e && e.isUiEvent) return;
@@ -526,17 +535,22 @@
 
   window.editor = {
     loadFlow: function (blocksJson, name, testable) {
+      var loading = document.getElementById('loading');
+      if (loading) loading.style.display = 'flex';
       try {
         var blocks = typeof blocksJson === 'string' ? JSON.parse(blocksJson) : blocksJson;
+        blocks = sanitizeBlocks(blocks);
         currentName = name || '';
         canTest = !!testable;
         loadingFlow = true;
+        Blockly.Events.disable();
         try {
           workspace.clear();
           Blockly.serialization.workspaces.load(flowToBlockly(blocks), workspace);
           workspace.clearUndo();
           try { workspace.scrollCenter(); } catch (e) {}
         } finally {
+          Blockly.Events.enable();
           loadingFlow = false;
           dirty = false;
         }
@@ -546,6 +560,8 @@
         document.getElementById('status').textContent = n + ' 块积木';
       } catch (err) {
         document.getElementById('status').textContent = '加载失败: ' + err.message;
+      } finally {
+        hideLoading();
       }
     },
     getFlowJson: getFlowJson,
@@ -553,6 +569,7 @@
   };
 
   function updateCount() {
+    if (loadingFlow) return;
     var n = workspace.getAllBlocks(false).length;
     document.getElementById('status').textContent = n + ' 块积木';
   }

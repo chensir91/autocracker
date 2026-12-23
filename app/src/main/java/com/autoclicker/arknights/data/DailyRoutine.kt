@@ -2516,6 +2516,10 @@ class DailyRoutine(
 
     private class FlowBreak : RuntimeException()
     private class FlowStop : RuntimeException()
+    private class FlowModuleEnd : RuntimeException()
+
+    /** 循环当前轮次（1 起，嵌套时取最内层） */
+    private val flowRounds = ArrayDeque<Int>()
 
     private var flowRunning = false
     private var flowAborted = false
@@ -2569,6 +2573,9 @@ class DailyRoutine(
         flowAbortMessage = null
         return try {
             execBlockList(blocks)
+            !flowAborted
+        } catch (e: FlowModuleEnd) {
+            // 模块正常提前结束（ac_end_module）：继续下一步
             !flowAborted
         } catch (e: FlowStop) {
             false
@@ -2664,6 +2671,57 @@ class DailyRoutine(
                     if (c.str("op", ">") == "<") v < target else v > target
                 }
             }
+            FlowConds.OCR_WAIT_ANY -> {
+                val area = areaOf(c.str("area")) ?: return false
+                val texts = c.str("text").split("|").map { it.trim() }.filter { it.isNotEmpty() }
+                texts.isNotEmpty() && waitTextAnyInArea(texts, area, c.long("timeout", 3000), c.long("interval", 300))
+            }
+            FlowConds.COLOR_DENSE -> {
+                val rule = colorRuleOf(c.str("rule")) ?: return false
+                val min = c.float("min", 0.08f)
+                val exclude = areaOf(c.str("exclude"))
+                var found = false
+                val bmp = screenshot()
+                if (bmp != null) {
+                    for (item in c.str("areas").split(";")) {
+                        val a = areaOf(item.trim()) ?: continue
+                        if (searchColorDense(bmp, a, rule, min, excludeArea = exclude) != null) {
+                            found = true
+                            break
+                        }
+                    }
+                    bmp.recycle()
+                }
+                found
+            }
+            FlowConds.SPECIAL_TAG -> findSpecialTag() != null
+            FlowConds.REFRESH_AVAILABLE -> canRefreshTag()
+            FlowConds.NUM_CMP -> {
+                if (c.args.size < 2) return false
+                val a = evalNumExpr(c.args[0]) ?: return false
+                val b = evalNumExpr(c.args[1]) ?: return false
+                when (c.str("op", "ge")) {
+                    "ge" -> a >= b
+                    "le" -> a <= b
+                    "gt" -> a > b
+                    "lt" -> a < b
+                    "eq" -> kotlin.math.abs(a - b) < 0.001f
+                    else -> false
+                }
+            }
+            FlowConds.OCR_NUM_CMP -> {
+                val aa = areaOf(c.str("area_a")) ?: return false
+                val ab = areaOf(c.str("area_b")) ?: return false
+                val na = ocrNumberInArea(aa, c.str("mode_a", "first")) ?: return false
+                val nb = ocrNumberInArea(ab, c.str("mode_b", "first")) ?: return false
+                when (c.str("op", "gt")) {
+                    "gt" -> na > nb
+                    "ge" -> na >= nb
+                    "lt" -> na < nb
+                    "le" -> na <= nb
+                    else -> false
+                }
+            }
             FlowConds.MAIN_SCREEN -> checkMainScreen()
             FlowConds.LOADING_SCREEN -> isLoadingScreen()
             FlowConds.AND -> c.args.size >= 2 && evalCondition(c.args[0]) && evalCondition(c.args[1])
@@ -2672,6 +2730,82 @@ class DailyRoutine(
             FlowConds.TRUE -> true
             FlowConds.FALSE -> false
             else -> false
+        }
+    }
+
+    /** 数值表达式（ac_round / ac_number） */
+    private fun evalNumExpr(node: FlowCondition?): Float? = when (node?.type) {
+        FlowTypes.NUMBER -> node.str("value").trim().toFloatOrNull()
+        FlowTypes.ROUND -> flowRounds.lastOrNull()?.toFloat()
+        else -> null
+    }
+
+    /** 等等文字之一（| 分隔）在区域内出现 */
+    private fun waitTextAnyInArea(
+        texts: List<String>, area: DeviceConfig.PctRect, timeoutMs: Long, intervalMs: Long
+    ): Boolean {
+        val deadline = System.currentTimeMillis() + maxOf(timeoutMs, 0L)
+        while (isRunning) {
+            checkPaused()
+            val blocks = ocrBlocksIn(area)
+            if (blocks.any { b -> texts.any { t -> ocrMatch(b.first, t) } }) return true
+            if (System.currentTimeMillis() >= deadline) break
+            delay(intervalMs)
+        }
+        return false
+    }
+
+    /** 在区域里找颜色；timeout=0 只查一次；minDensity>0 时用密集色块搜索，否则用质心 */
+    private fun findColorPolling(
+        rule: DeviceConfig.ColorRule, area: DeviceConfig.PctRect,
+        timeoutMs: Long, intervalMs: Long, minDensity: Float, excludeArea: DeviceConfig.PctRect?
+    ): Pair<Int, Int>? {
+        val deadline = System.currentTimeMillis() + maxOf(timeoutMs, 0L)
+        while (isRunning) {
+            checkPaused()
+            val bmp = screenshot()
+            if (bmp != null) {
+                val res = if (minDensity > 0f) {
+                    searchColorDense(bmp, area, rule, minDensity, excludeArea = excludeArea)
+                } else {
+                    searchColorCentroid(bmp, area, rule)
+                }
+                bmp.recycle()
+                if (res != null) return res
+            }
+            if (System.currentTimeMillis() >= deadline) break
+            delay(intervalMs)
+        }
+        return null
+    }
+
+    /** 公招「刷新标签」是否还可用（蓝字刷新标签 + 没有 人脉/联络中） */
+    private fun canRefreshTag(): Boolean {
+        val bmp = screenshot() ?: return false
+        val absArea = screenToBmpRect(DeviceConfig.RECRUIT_REFRESH_OCR_AREA, bmp)
+        val blocks = OcrHelper.recognizeText(bmp).filter {
+            android.graphics.Rect.intersects(it.boundingBox, absArea)
+        }
+        val exhausted = blocks.any { ocrMatch(it.text, "人脉") || ocrMatch(it.text, "联络中") }
+        val canRefresh = blocks.any { ocrMatch(it.text, "刷新标签") }
+        bmp.recycle()
+        return canRefresh && !exhausted
+    }
+
+    /**
+     * 读区域里的 OCR 数字。
+     * mode=first：从左到右第一个带数字的文字块（信用数 / 弹窗售价）
+     * mode=card：卡片价（多块时取最右那块，1~3 位数字）
+     */
+    private fun ocrNumberInArea(area: DeviceConfig.PctRect, mode: String): Int? {
+        val blocks = ocrBlocksIn(area).filter { firstNumber(it.first) != null }
+        if (blocks.isEmpty()) return null
+        return if (mode == "card") {
+            val target = if (blocks.size == 1) blocks[0] else blocks.maxByOrNull { it.second } ?: return null
+            val digits = target.first.filter { it in '0'..'9' }
+            if (digits.length in 1..3) digits.toIntOrNull() else null
+        } else {
+            firstNumber(blocks.first().first)
         }
     }
 
@@ -2741,6 +2875,16 @@ class DailyRoutine(
                 if (pos != null) {
                     delay(200)
                     clickAbs(pos.first, pos.second)
+                } else {
+                    when (block.str("on_missing", "skip")) {
+                        "fallback" -> {
+                            val fx = block.str("fx").toFloatOrNull()
+                            val fy = block.str("fy").toFloatOrNull()
+                            if (fx != null && fy != null) click(DeviceConfig.PctCoord(fx, fy))
+                        }
+                        "error" -> failStep("未识别到文字「${block.str("text")}」")
+                        else -> log("⏭ 未找到文字「${block.str("text")}」，跳过")
+                    }
                 }
             }
             FlowTypes.CLICK_OCR_CONFIRMED -> {
@@ -2752,18 +2896,67 @@ class DailyRoutine(
                 val rule = colorRuleOf(block.str("rule"))
                 val area = areaOf(block.str("area"))
                 if (rule != null && area != null) {
-                    val found = checkColorInArea(area, rule)
+                    val found = findColorPolling(
+                        rule, area, block.long("timeout", 0), block.long("interval", 300),
+                        block.float("min", 0f), areaOf(block.str("exclude"))
+                    )
                     if (found != null) {
                         clickAbs(found.first, found.second)
                     } else {
-                        val fx = block.str("fallback_x")
-                        val fy = block.str("fallback_y")
-                        if (fx.isNotBlank() && fy.isNotBlank()) {
-                            click(DeviceConfig.PctCoord(fx.toFloatOrNull() ?: 0f, fy.toFloatOrNull() ?: 0f))
+                        val missing = block.str("on_missing").ifBlank {
+                            val fx0 = block.str("fallback_x")
+                            val fy0 = block.str("fallback_y")
+                            if (fx0.isNotBlank() && fy0.isNotBlank()) "fallback" else "skip"
+                        }
+                        when (missing) {
+                            "fallback" -> {
+                                val fx = block.str("fx").toFloatOrNull() ?: block.str("fallback_x").toFloatOrNull()
+                                val fy = block.str("fy").toFloatOrNull() ?: block.str("fallback_y").toFloatOrNull()
+                                if (fx != null && fy != null) click(DeviceConfig.PctCoord(fx, fy))
+                            }
+                            "error" -> failStep("未检测到颜色「${rule.name}」")
+                            else -> log("⏭ 未找到颜色「${rule.name}」，跳过")
                         }
                     }
                 }
             }
+            FlowTypes.CLICK_OCR_OR_COLOR -> {
+                var pos = waitForOcrText(block.str("text"), areaOf(block.str("ocr_area")),
+                    block.long("timeout", 10000), 1000)
+                if (pos == null) {
+                    val rule = colorRuleOf(block.str("rule"))
+                    val cArea = areaOf(block.str("color_area"))
+                    if (rule != null && cArea != null) {
+                        var byColor = checkColorInArea(cArea, rule)
+                        val retry = block.long("retry_ms", 0)
+                        if (byColor == null && retry > 0) {
+                            delay(retry)
+                            byColor = checkColorInArea(cArea, rule)
+                        }
+                        pos = byColor
+                    }
+                }
+                if (pos != null) {
+                    delay(200)
+                    clickAbs(pos.first, pos.second)
+                } else {
+                    when (block.str("on_missing", "skip")) {
+                        "break" -> throw FlowBreak()
+                        "error" -> failStep("未找到文字「${block.str("text")}」或颜色")
+                        else -> log("⏭ 未找到「${block.str("text")}」，跳过")
+                    }
+                }
+            }
+            FlowTypes.CLICK_SPECIAL_TAG -> {
+                val tag = findSpecialTag()
+                if (tag != null) {
+                    delay(200)
+                    clickAbs(tag.first, tag.second)
+                } else {
+                    log("⏭ 没有优先标签")
+                }
+            }
+            FlowTypes.END_MODULE -> throw FlowModuleEnd()
             FlowTypes.WAIT_COLOR -> {
                 val rule = colorRuleOf(block.str("rule"))
                 val area = areaOf(block.str("area"))
@@ -2790,17 +2983,35 @@ class DailyRoutine(
             FlowTypes.WHILE -> {
                 val c = block.cond
                 var guard = 0
+                var breakLoop = false
                 while (isRunning && c != null && evalCondition(c) && guard < 10000) {
                     guard++
-                    try { execBlockList(block.children) } catch (e: FlowBreak) { break }
+                    flowRounds.addLast(guard)
+                    try {
+                        execBlockList(block.children)
+                    } catch (e: FlowBreak) {
+                        breakLoop = true
+                    } finally {
+                        flowRounds.removeLast()
+                    }
+                    if (breakLoop) break
                 }
             }
             FlowTypes.REPEAT -> {
                 val times = block.int("times", 1).coerceIn(0, 10000)
-                for (i in 0 until times) {
+                var breakLoop = false
+                for (i in 1..times) {
                     if (!isRunning) throw FlowStop()
                     checkPaused()
-                    try { execBlockList(block.children) } catch (e: FlowBreak) { break }
+                    flowRounds.addLast(i)
+                    try {
+                        execBlockList(block.children)
+                    } catch (e: FlowBreak) {
+                        breakLoop = true
+                    } finally {
+                        flowRounds.removeLast()
+                    }
+                    if (breakLoop) break
                 }
             }
             FlowTypes.BREAK -> throw FlowBreak()
@@ -2808,44 +3019,14 @@ class DailyRoutine(
             FlowTypes.CALL_MODULE -> {
                 val module = block.str("module")
                 val flow = moduleFlowOverride(module) ?: FlowDefaults.blocks(module)
-                if (flow.isEmpty()) failStep("未知模块：$module") else execBlockList(flow)
+                if (flow.isEmpty()) failStep("未知模块：$module") else {
+                    try {
+                        execBlockList(flow)
+                    } catch (e: FlowModuleEnd) {
+                        // 被调用的模块正常结束，继续外层流程
+                    }
+                }
             }
-            FlowTypes.ENTER_BASE -> enterBase()
-            FlowTypes.CLEAR_POPUPS_DAILY_RATION -> doClearPopupsDailyRation()
-            FlowTypes.CLEAR_POPUPS_LOOP -> doClearPopupsLoop()
-            FlowTypes.BASE_BELL -> doBaseBell()
-            FlowTypes.BASE_BAR_ITEMS -> doBaseBarItems()
-            FlowTypes.BASE_MEETING_ROOM -> doBaseMeetingRoom()
-            FlowTypes.CLUE_CLICK_COLLECT -> doClueClickCollect()
-            FlowTypes.CLUE_OPEN_BOARD -> doClueOpenBoard()
-            FlowTypes.CLUE_TOP_RECEIVE -> doClueTopReceive()
-            FlowTypes.CLUE_MID_TAKE -> doClueMidTake()
-            FlowTypes.CLUE_QUICK_INSERT -> doClueQuickInsert()
-            FlowTypes.CLUE_UNLOCK -> doClueUnlock()
-            FlowTypes.CLUE_CONFIRM_ROOM -> doClueConfirmRoom()
-            FlowTypes.FRIEND_ENTRY -> doFriendEntry()
-            FlowTypes.FRIEND_LIST -> doFriendList()
-            FlowTypes.FRIEND_ROW1 -> doFriendRow1()
-            FlowTypes.FRIEND_VISITS -> doFriendVisits()
-            FlowTypes.FRIEND_FINISH_NAV -> finishFriendVisitNav()
-            FlowTypes.RECRUIT_WAIT_SCREEN -> doRecruitWaitScreen()
-            FlowTypes.RECRUIT_COLLECT -> doRecruitCollect()
-            FlowTypes.RECRUIT_OPEN_SLOTS -> doRecruitOpenSlots()
-            FlowTypes.CREDIT_ENTER -> doCreditEnter()
-            FlowTypes.CREDIT_COLLECT -> doCreditCollect()
-            FlowTypes.CREDIT_BUY_TOP -> doCreditBuyTop()
-            FlowTypes.CREDIT_BUY_BOTTOM -> doCreditBuyBottom()
-            FlowTypes.DISMISS_OBTAIN_POPUP -> waitAndDismissObtainPopup(block.long("timeout", 3000))
-            FlowTypes.MISSION_ENTER -> doMissionEnter()
-            FlowTypes.MISSION_COLLECT_DAILY -> collectMissionTab("日常")
-            FlowTypes.MISSION_COLLECT_WEEKLY -> collectMissionTab("周常")
-            FlowTypes.MISSION_WEEKLY_TAB -> doMissionWeeklyTab()
-            FlowTypes.ENTER_GAME_START -> doEnterGameStart()
-            FlowTypes.ENTER_GAME_WAKE -> doEnterGameWake()
-            FlowTypes.BATTLE_NAV_TO_1_7 -> doBattleNavTo17()
-            FlowTypes.BATTLE_ENTER -> doBattleEnter()
-            FlowTypes.BATTLE_WAIT_END -> doBattleWaitEnd()
-            FlowTypes.BATTLE_RETURN_HOME -> doBattleReturnHome()
             else -> log("⚠️ 未知积木类型：${block.type}")
         }
     }
