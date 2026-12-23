@@ -24,6 +24,7 @@ class SettingsManager(context: Context) {
         // 日常模块的积木覆盖（保存后直接覆盖内置模块）
         private const val KEY_MODULE_FLOWS = "module_flows_v1"
         private const val KEY_FLOWS_MIGRATED = "flows_migrated_v1"
+        private const val KEY_FLOWS_REPAIR = "flows_repair_v1"
         
         // 安全性设置
         private const val KEY_OFFSET_RANGE = "offset_range"
@@ -210,23 +211,57 @@ class SettingsManager(context: Context) {
 
     /** 读取「我的方案」积木流程；首次调用时把旧点位方案迁移过来（旧 schemes 键不动） */
     fun getAllFlows(): List<FlowScheme> {
-        val json = prefs.getString(KEY_FLOWS, null)
-        val existing = try {
-            if (json.isNullOrBlank()) emptyList()
-            else gson.fromJson(json, Array<FlowScheme>::class.java)?.toList() ?: emptyList()
-        } catch (e: Exception) {
-            debugLog("getAllFlows 解析失败: ${e.javaClass.simpleName}: ${e.message}")
-            emptyList()
-        }
         if (!prefs.getBoolean(KEY_FLOWS_MIGRATED, false)) {
             val migrated = migrateLegacySchemes()
             if (migrated) {
                 // 迁移成功才标记，避免旧数据解析失败时误以为已迁移
                 prefs.edit().putBoolean(KEY_FLOWS_MIGRATED, true).apply()
             }
-            return if (migrated) readFlowsRaw() else existing
         }
-        return existing
+        repairTruncatedFlowsIfNeeded()
+        return readFlowsRaw()
+    }
+
+    /**
+     * v3.62 的保存 bug 会把方案截断成只剩 1 个积木（打开后返回也会触发）。
+     * 旧 schemes 键一直保留着原始点位，所以这里一次性从备份恢复被截断的旧方案；
+     * 模块覆盖被截断成 1 个积木时，删除覆盖、回到内置默认流程。
+     */
+    private fun repairTruncatedFlowsIfNeeded() {
+        if (prefs.getBoolean(KEY_FLOWS_REPAIR, false)) return
+        var changed = false
+        val flows = readFlowsRaw().toMutableList()
+        val legacy = getAllSchemes()
+        if (!readFailed && legacy.isNotEmpty()) {
+            val (w, h) = com.autoclicker.arknights.util.ScreenUtils.realSize(appContext)
+            for (i in flows.indices) {
+                val f = flows[i]
+                val old = legacy.firstOrNull { it.name == f.name } ?: continue
+                if (f.blocks.size == 1 && old.points.size > 1) {
+                    flows[i] = f.copy(
+                        blocks = FlowLegacy.pointsToBlocks(old.points, w, h),
+                        source = "legacy",
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    changed = true
+                    debugLog("修复被截断的方案：${f.name} (${f.blocks.size} → ${old.points.size})")
+                }
+            }
+        }
+        if (changed) prefs.edit().putString(KEY_FLOWS, gson.toJson(flows)).apply()
+
+        val mods = getAllModuleFlows().toMutableMap()
+        var modChanged = false
+        for ((key, mf) in mods.entries.toList()) {
+            val def = FlowDefaults.blocks(key)
+            if (mf.blocks.size == 1 && def.size > 1 && mf.blocks[0].type == def[0].type) {
+                mods.remove(key)
+                modChanged = true
+                debugLog("修复被截断的模块覆盖：$key")
+            }
+        }
+        if (modChanged) prefs.edit().putString(KEY_MODULE_FLOWS, gson.toJson(mods.values.toList())).apply()
+        prefs.edit().putBoolean(KEY_FLOWS_REPAIR, true).apply()
     }
 
     private fun readFlowsRaw(): List<FlowScheme> {

@@ -39,6 +39,11 @@ class FlowEditorActivity : AppCompatActivity() {
     private var initialJson = ""
     private var pageLoaded = false
     private var initialLoaded = false
+    private var draftKey = ""
+
+    private val draftPrefs by lazy {
+        getSharedPreferences("flow_editor_draft", android.content.Context.MODE_PRIVATE)
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,6 +51,7 @@ class FlowEditorActivity : AppCompatActivity() {
         mode = intent.getStringExtra(EXTRA_MODE) ?: "scheme"
         flowName = intent.getStringExtra(EXTRA_NAME) ?: ""
         moduleKey = intent.getStringExtra(EXTRA_MODULE) ?: ""
+        draftKey = "flow_" + mode + "_" + (if (mode == "module") moduleKey else flowName.ifBlank { "new" })
 
         webView = WebView(this)
         webView.settings.javaScriptEnabled = true
@@ -78,11 +84,24 @@ class FlowEditorActivity : AppCompatActivity() {
             else -> SettingsManager.getInstance(this).getAllFlows()
                 .firstOrNull { it.name == flowName }?.blocks ?: emptyList()
         }
-        val name = if (mode == "module") ModuleKeys.label(moduleKey) else flowName
-        val blocksJson = gson.toJson(blocks)
+        var name = if (mode == "module") ModuleKeys.label(moduleKey) else flowName
+        // 上次没保存完的草稿优先（防止 Activity 重建/WebView 重载后内容丢失）
+        var blocksJson = gson.toJson(blocks)
+        val draft = draftPrefs.getString("$draftKey.blocks", null)
+        if (!draft.isNullOrBlank()) {
+            blocksJson = draft
+            if (mode != "module") {
+                val draftName = draftPrefs.getString("$draftKey.name", null)
+                if (!draftName.isNullOrBlank() && name.isBlank()) name = draftName
+            }
+        }
         initialJson = blocksJson
         val js = "editor.loadFlow(${gson.toJson(blocksJson)}, ${gson.toJson(name)}, ${mode == "scheme"})"
         webView.evaluateJavascript(js, null)
+    }
+
+    private fun clearDraft() {
+        draftPrefs.edit().remove("$draftKey.blocks").remove("$draftKey.name").apply()
     }
 
     private fun save(name: String, json: String, test: Boolean, quiet: Boolean = false): Boolean {
@@ -94,6 +113,7 @@ class FlowEditorActivity : AppCompatActivity() {
         val manager = SettingsManager.getInstance(this)
         if (mode == "module") {
             manager.saveModuleFlow(moduleKey, blocks)
+            clearDraft()
             if (!quiet) Toast.makeText(this, "已保存，覆盖「${ModuleKeys.label(moduleKey)}」模块", Toast.LENGTH_SHORT).show()
             return true
         }
@@ -105,6 +125,7 @@ class FlowEditorActivity : AppCompatActivity() {
         manager.saveFlow(FlowScheme(name = name, blocks = blocks, source = "user"))
         flowName = name
         latestJson = json
+        clearDraft()
         if (!quiet) Toast.makeText(this, "已保存到「我的方案」", Toast.LENGTH_SHORT).show()
         if (test) {
             val service = FloatingWindowService.instance
@@ -132,6 +153,8 @@ class FlowEditorActivity : AppCompatActivity() {
                 }
                 if (json != null && json != initialJson) {
                     save(flowName, json, false, quiet = true)
+                } else {
+                    clearDraft()
                 }
                 finish()
             }
@@ -147,8 +170,12 @@ class FlowEditorActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun onFlowChanged(json: String) {
+        fun onFlowChanged(json: String, name: String) {
             latestJson = json
+            draftPrefs.edit()
+                .putString("$draftKey.blocks", json)
+                .putString("$draftKey.name", name)
+                .apply()
         }
 
         @JavascriptInterface
@@ -166,6 +193,8 @@ class FlowEditorActivity : AppCompatActivity() {
             runOnUiThread {
                 if (json != initialJson && (name.isNotBlank() || mode == "module")) {
                     save(name.ifBlank { flowName }, json, false, quiet = true)
+                } else {
+                    clearDraft()
                 }
                 finish()
             }

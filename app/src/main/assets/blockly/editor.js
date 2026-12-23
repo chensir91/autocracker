@@ -121,15 +121,15 @@
     ], ACTION_COLOUR),
 
     // ---------- 识别 / 等待 ----------
-    simple('ac_wait_ocr', '等待文字「%1」 区域 %2 最多 %3 毫秒', [
+    simple('ac_wait_ocr', '等待文字「%1」 区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
       { name: 'text', text: '基建' }, { name: 'area', text: '0,0,100,100' },
       { name: 'timeout', text: '30000' }, { name: 'interval', text: '500' }
     ], RECOG_COLOUR),
-    simple('ac_click_ocr', '点击文字「%1」 区域 %2 最多 %3 毫秒', [
+    simple('ac_click_ocr', '点击文字「%1」 区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
       { name: 'text', text: '基建' }, { name: 'area', text: '0,0,100,100' },
       { name: 'timeout', text: '30000' }, { name: 'interval', text: '500' }
     ], RECOG_COLOUR),
-    simple('ac_click_ocr_confirmed', '确认文字「%1」后点击 (%3,%4)', [
+    simple('ac_click_ocr_confirmed', '确认文字「%1」 区域 %2 后点击 (%3,%4) 最多 %5 毫秒', [
       { name: 'text', text: '首页' }, { name: 'area', text: '0,0,100,100' },
       { name: 'x', text: '10' }, { name: 'y', text: '4' },
       { name: 'timeout', text: '5000' }
@@ -139,7 +139,7 @@
       { name: 'area', text: '0,0,100,100' },
       { name: 'fallback_x', text: '' }, { name: 'fallback_y', text: '' }
     ], RECOG_COLOUR),
-    simple('ac_wait_color', '等待颜色 %1 区域 %2 最多 %3 毫秒', [
+    simple('ac_wait_color', '等待颜色 %1 区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
       { name: 'rule', options: RULE_OPTIONS },
       { name: 'area', text: '0,0,100,100' },
       { name: 'timeout', text: '30000' }, { name: 'interval', text: '500' }
@@ -160,25 +160,24 @@
 
     // ---------- 控制 ----------
     {
-      type: 'ac_if', message0: '如果', args0: [
+      type: 'ac_if', message0: '如果 %1', args0: [
         { type: 'input_value', name: 'COND', check: 'Boolean' }
-      ], message1: '那么', args1: [
+      ], message1: '那么 %1', args1: [
         { type: 'input_statement', name: 'DO' }
-      ], message2: '否则', args2: [
+      ], message2: '否则 %1', args2: [
         { type: 'input_statement', name: 'ELSE' }
       ], colour: CTRL_COLOUR, previousStatement: null, nextStatement: null
     },
     {
-      type: 'ac_while', message0: '重复直到', args0: [
-        { type: 'input_value', name: 'COND', check: 'Boolean' }
-      ], message1: '不成立', args1: [
+      type: 'ac_while', message0: '当 %1 成立时重复执行 %2', args0: [
+        { type: 'input_value', name: 'COND', check: 'Boolean' },
         { type: 'input_statement', name: 'DO' }
       ], colour: CTRL_COLOUR, previousStatement: null, nextStatement: null
     },
     {
       type: 'ac_repeat', message0: '重复 %1 次', args0: [
         { type: 'field_input', name: 'times', text: '3' }
-      ], message1: '执行', args1: [
+      ], message1: '执行 %1', args1: [
         { type: 'input_statement', name: 'DO' }
       ], colour: CTRL_COLOUR, previousStatement: null, nextStatement: null
     },
@@ -192,14 +191,14 @@
     condition('cond_ocr_exists', '识别到文字「%1」 区域 %2', [
       { name: 'text', text: '基建' }, { name: 'area', text: '0,0,100,100' }
     ]),
-    condition('cond_ocr_wait', '等到文字「%1」 区域 %2 最多 %3 毫秒', [
+    condition('cond_ocr_wait', '等到文字「%1」 区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
       { name: 'text', text: '基建' }, { name: 'area', text: '0,0,100,100' },
       { name: 'timeout', text: '30000' }, { name: 'interval', text: '500' }
     ]),
     condition('cond_color_exists', '识别到颜色 %1 区域 %2', [
       { name: 'rule', options: RULE_OPTIONS }, { name: 'area', text: '0,0,100,100' }
     ]),
-    condition('cond_color_wait', '等到颜色 %1 区域 %2 最多 %3 毫秒', [
+    condition('cond_color_wait', '等到颜色 %1 区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
       { name: 'rule', options: RULE_OPTIONS }, { name: 'area', text: '0,0,100,100' },
       { name: 'timeout', text: '30000' }, { name: 'interval', text: '500' }
     ]),
@@ -445,12 +444,14 @@
   }
 
   function flowToBlockly(blocks) {
-    var list = (blocks || []).map(flowToBlocklyBlock);
-    return { blocks: { languageVersion: 0, blocks: list } };
+    var list = blocks || [];
+    if (!list.length) return { blocks: { languageVersion: 0, blocks: [] } };
+    return { blocks: { languageVersion: 0, blocks: [chainToBlockly(list)] } };
   }
 
   function flowToBlocklyBlock(b) {
     var out = { type: b.type, fields: {} };
+    if (b.id) out.id = b.id;
     if (b.fields) {
       for (var k in b.fields) out.fields[k] = String(b.fields[k]);
     }
@@ -493,7 +494,11 @@
   }
 
   function workspaceToFlow() {
-    return workspace.getTopBlocks(true).map(blockToFlow);
+    var result = [];
+    workspace.getTopBlocks(true).forEach(function (b) {
+      result = result.concat(chainToFlow(b));
+    });
+    return result;
   }
 
   function notifyChanged() {
@@ -502,7 +507,7 @@
       var json = getFlowJson();
       if (json !== lastSentJson && window.Android && window.Android.onFlowChanged) {
         lastSentJson = json;
-        window.Android.onFlowChanged(json);
+        window.Android.onFlowChanged(json, document.getElementById('flowName').value);
       }
     }, 800);
   }

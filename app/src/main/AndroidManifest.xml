@@ -46,6 +46,7 @@
         <activity
             android:name=".ui.FlowEditorActivity"
             android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
             android:theme="@style/Theme.ArknightsAutoClicker" />
 
         <!-- 无障碍服务 -->
