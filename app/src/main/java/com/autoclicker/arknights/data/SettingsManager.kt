@@ -237,14 +237,16 @@ class SettingsManager(context: Context) {
             for (i in flows.indices) {
                 val f = flows[i]
                 val old = legacy.firstOrNull { it.name == f.name } ?: continue
-                if (f.blocks.size == 1 && old.points.size > 1) {
+                val restored = FlowLegacy.pointsToBlocks(old.points, w, h)
+                val currentCount = countFlowBlocks(f.blocks)
+                if (currentCount < restoredCount(restored)) {
                     flows[i] = f.copy(
-                        blocks = FlowLegacy.pointsToBlocks(old.points, w, h),
+                        blocks = restored,
                         source = "legacy",
                         updatedAt = System.currentTimeMillis()
                     )
                     changed = true
-                    debugLog("修复被截断的方案：${f.name} (${f.blocks.size} → ${old.points.size})")
+                    debugLog("修复被截断的方案：${f.name} ($currentCount → ${restoredCount(restored)})")
                 }
             }
         }
@@ -254,14 +256,75 @@ class SettingsManager(context: Context) {
         var modChanged = false
         for ((key, mf) in mods.entries.toList()) {
             val def = FlowDefaults.blocks(key)
-            if (mf.blocks.size == 1 && def.size > 1 && mf.blocks[0].type == def[0].type) {
+            // v3.62 只要打开模块再返回就会自动覆盖保存；内容与内置默认一致的覆盖直接删掉，
+            // 另外被截断成空/1 个的也回退到默认
+            if (sameModuleContent(mf.blocks, def) ||
+                mf.blocks.isEmpty() ||
+                (mf.blocks.size == 1 && def.size > 1 && mf.blocks[0].type == def[0].type)) {
                 mods.remove(key)
                 modChanged = true
-                debugLog("修复被截断的模块覆盖：$key")
+                debugLog("清理模块覆盖：$key（与默认一致或已截断）")
             }
         }
         if (modChanged) prefs.edit().putString(KEY_MODULE_FLOWS, gson.toJson(mods.values.toList())).apply()
         prefs.edit().putBoolean(KEY_FLOWS_REPAIR, true).apply()
+    }
+
+
+    private fun countFlowBlocks(blocks: List<FlowBlock>): Int {
+        var n = 0
+        for (b in blocks) {
+            n += 1
+            n += countFlowBlocks(b.children)
+            n += countFlowBlocks(b.elseChildren)
+        }
+        return n
+    }
+
+    private fun restoredCount(blocks: List<FlowBlock>): Int = countFlowBlocks(blocks)
+
+    /** 结构比较（忽略 id），用于判断模块覆盖是否只是「打开看了看」产生的默认副本 */
+    private fun sameFlowContent(a: List<FlowBlock>, b: List<FlowBlock>): Boolean {
+        if (a.size != b.size) return false
+        return a.indices.all { sameBlockContent(a[it], b[it]) }
+    }
+
+
+    /** 模块覆盖比较：忽略顺序（v3.62 加载时所有块叠在同一点，保存出来的顺序可能被打乱） */
+    private fun sameModuleContent(a: List<FlowBlock>, b: List<FlowBlock>): Boolean {
+        if (sameFlowContent(a, b)) return true
+        if (a.size != b.size) return false
+        val used = BooleanArray(b.size)
+        for (x in a) {
+            var matched = false
+            for (j in b.indices) {
+                if (!used[j] && sameBlockContent(x, b[j])) {
+                    used[j] = true
+                    matched = true
+                    break
+                }
+            }
+            if (!matched) return false
+        }
+        return true
+    }
+
+    private fun sameBlockContent(a: FlowBlock, b: FlowBlock): Boolean {
+        if (a.type != b.type) return false
+        if (a.disabled != b.disabled) return false
+        if (a.fields != b.fields) return false
+        if (!sameCondContent(a.cond, b.cond)) return false
+        if (!sameFlowContent(a.children, b.children)) return false
+        if (!sameFlowContent(a.elseChildren, b.elseChildren)) return false
+        return true
+    }
+
+    private fun sameCondContent(a: FlowCondition?, b: FlowCondition?): Boolean {
+        if (a == null || b == null) return a == b
+        if (a.type != b.type) return false
+        if (a.fields != b.fields) return false
+        if (a.args.size != b.args.size) return false
+        return a.args.indices.all { sameCondContent(a.args[it], b.args[it]) }
     }
 
     private fun readFlowsRaw(): List<FlowScheme> {

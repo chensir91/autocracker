@@ -512,8 +512,15 @@
     }, 800);
   }
 
+  // 只有真正的编辑才置 dirty；加载流程期间的 change 事件全部忽略，
+  // 避免「点开看一眼就返回」被误判成修改并自动保存。
+  var loadingFlow = false;
+  var dirty = false;
+
   workspace.addChangeListener(function (e) {
+    if (loadingFlow) return;
     if (e && e.isUiEvent) return;
+    dirty = true;
     notifyChanged();
   });
 
@@ -523,10 +530,16 @@
         var blocks = typeof blocksJson === 'string' ? JSON.parse(blocksJson) : blocksJson;
         currentName = name || '';
         canTest = !!testable;
-        workspace.clear();
-        Blockly.serialization.workspaces.load(flowToBlockly(blocks), workspace);
-        workspace.clearUndo();
-        try { workspace.scrollCenter(); } catch (e) {}
+        loadingFlow = true;
+        try {
+          workspace.clear();
+          Blockly.serialization.workspaces.load(flowToBlockly(blocks), workspace);
+          workspace.clearUndo();
+          try { workspace.scrollCenter(); } catch (e) {}
+        } finally {
+          loadingFlow = false;
+          dirty = false;
+        }
         document.getElementById('flowName').value = currentName;
         document.getElementById('btnTest').style.display = canTest ? 'inline-block' : 'none';
         var n = workspace.getAllBlocks(false).length;
@@ -535,7 +548,8 @@
         document.getElementById('status').textContent = '加载失败: ' + err.message;
       }
     },
-    getFlowJson: getFlowJson
+    getFlowJson: getFlowJson,
+    getDirtyJson: function () { return dirty ? getFlowJson() : ''; }
   };
 
   function updateCount() {
@@ -552,6 +566,8 @@
     }
     if (window.Android && window.Android.onSave) {
       window.Android.onSave(name, getFlowJson());
+      dirty = false;
+      lastSentJson = getFlowJson();
     }
   });
 
@@ -563,12 +579,14 @@
     }
     if (window.Android && window.Android.onTestRun) {
       window.Android.onTestRun(name, getFlowJson());
+      dirty = false;
+      lastSentJson = getFlowJson();
     }
   });
 
   document.getElementById('btnClose').addEventListener('click', function () {
     if (window.Android && window.Android.onClose) {
-      window.Android.onClose(getFlowJson(), document.getElementById('flowName').value.trim());
+      window.Android.onClose(dirty ? getFlowJson() : '', document.getElementById('flowName').value.trim());
     }
   });
 

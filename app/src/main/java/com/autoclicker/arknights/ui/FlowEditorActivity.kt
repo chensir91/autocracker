@@ -145,15 +145,12 @@ class FlowEditorActivity : AppCompatActivity() {
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         if (pageLoaded) {
-            webView.evaluateJavascript("editor.getFlowJson()") { value ->
-                // evaluateJavascript 返回 JSON 字符串（带引号），用 Gson 解开
+            // 只在真正编辑过（dirty）才自动保存；只是点开看一眼就返回不写任何数据
+            webView.evaluateJavascript("editor.getDirtyJson()") { value ->
                 val json = try {
-                    if (value == null || value == "null") latestJson
-                    else gson.fromJson(value, String::class.java)
-                } catch (e: Exception) {
-                    latestJson
-                }
-                if (json != null && json != initialJson) {
+                    if (value == null || value == "null") "" else gson.fromJson(value, String::class.java)
+                } catch (e: Exception) { "" }
+                if (!json.isNullOrBlank()) {
                     save(flowName, json, false, quiet = true)
                 } else {
                     clearDraft()
@@ -193,7 +190,7 @@ class FlowEditorActivity : AppCompatActivity() {
         @JavascriptInterface
         fun onClose(json: String, name: String) {
             runOnUiThread {
-                if (json != initialJson && (name.isNotBlank() || mode == "module")) {
+                if (!json.isNullOrBlank() && (name.isNotBlank() || mode == "module")) {
                     save(name.ifBlank { flowName }, json, false, quiet = true)
                 } else {
                     clearDraft()
