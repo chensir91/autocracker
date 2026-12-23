@@ -479,12 +479,32 @@
   }
 
   // 过滤掉已删除的旧积木（例如 v3.61~v3.64 的日常模块阶段积木）
+  function sanitizeFields(type, fields) {
+    var out = {};
+    if (fields) {
+      for (var k in fields) out[k] = fields[k];
+    }
+    // 旧版颜色积木的兜底字段名迁移到新字段
+    if (type === 'ac_click_color') {
+      if (out.fallback_x !== undefined) {
+        if (out.fx === undefined) out.fx = out.fallback_x;
+        delete out.fallback_x;
+      }
+      if (out.fallback_y !== undefined) {
+        if (out.fy === undefined) out.fy = out.fallback_y;
+        delete out.fallback_y;
+      }
+      if (out.on_missing === undefined && out.fx && out.fy) out.on_missing = 'fallback';
+    }
+    return out;
+  }
+
   function sanitizeBlocks(blocks) {
     if (!blocks || !blocks.length) return [];
     var out = [];
     blocks.forEach(function (b) {
       if (!b || !knownBlock(b.type)) return;
-      var c = { id: b.id, type: b.type, fields: b.fields || {} };
+      var c = { id: b.id, type: b.type, fields: sanitizeFields(b.type, b.fields) };
       if (b.disabled) c.disabled = true;
       if (b.children) c.children = sanitizeBlocks(b.children);
       if (b.elseChildren) c.elseChildren = sanitizeBlocks(b.elseChildren);

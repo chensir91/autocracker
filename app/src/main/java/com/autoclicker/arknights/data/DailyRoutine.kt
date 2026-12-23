@@ -2660,8 +2660,17 @@ class DailyRoutine(
             FlowConds.COLOR_RATIO -> {
                 val rule = colorRuleOf(c.str("rule"))
                 val area = areaOf(c.str("area"))
-                rule != null && area != null &&
-                    colorRatioInArea(area) { r, g, b -> rule.check(r, g, b) } > c.float("min", 0.2f)
+                if (rule != null && area != null) {
+                    val min = c.float("min", 0.2f)
+                    if (c.str("rule") == "NEW红") {
+                        // 原创 NEW 标判定：深红且 R 明显大于 G
+                        colorRatioInArea(area) { r, g, b ->
+                            r in 80..180 && g < 60 && b < 90 && r > g + 50
+                        } > min
+                    } else {
+                        colorRatioInArea(area) { r, g, b -> rule.check(r, g, b) } > min
+                    }
+                } else false
             }
             FlowConds.BRIGHTNESS -> {
                 val area = areaOf(c.str("area"))

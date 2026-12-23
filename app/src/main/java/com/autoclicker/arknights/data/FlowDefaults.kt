@@ -603,7 +603,7 @@ object FlowDefaults {
                     then = listOf(
                         ifBlock(
                             cOcrNumCmp("55,26,80,36", "first", "gt", "90,2,98,8.5", "first"),
-                            then = listOf(f(FlowTypes.BACK), wait(400))
+                            then = listOf(f(FlowTypes.BACK), wait(400), breakLoop())
                         ),
                         ifBlock(
                             cColorExists("购买物品橙", "58,75,77,86"),
