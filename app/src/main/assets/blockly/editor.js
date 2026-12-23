@@ -526,6 +526,7 @@
         workspace.clear();
         Blockly.serialization.workspaces.load(flowToBlockly(blocks), workspace);
         workspace.clearUndo();
+        try { workspace.scrollCenter(); } catch (e) {}
         document.getElementById('flowName').value = currentName;
         document.getElementById('btnTest').style.display = canTest ? 'inline-block' : 'none';
         var n = workspace.getAllBlocks(false).length;
@@ -573,6 +574,11 @@
 
   window.addEventListener('resize', function () {
     Blockly.svgResize(workspace);
+  });
+
+  window.addEventListener('error', function (e) {
+    var el = document.getElementById('status');
+    if (el) el.textContent = 'JS 错误: ' + (e && e.message ? e.message : '未知');
   });
 
   if (window.Android && window.Android.onEditorReady) {

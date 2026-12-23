@@ -66,6 +66,8 @@ class FlowEditorActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 pageLoaded = true
+                // WebView 重载（内存回收/重建）后要重新加载，草稿优先
+                initialLoaded = false
                 loadInitialFlow()
             }
         }
