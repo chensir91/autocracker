@@ -46,6 +46,16 @@
         <activity
             android:name=".ui.FlowEditorActivity"
             android:exported="false"
+            android:screenOrientation="landscape"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
+            android:theme="@style/Theme.ArknightsAutoClicker" />
+
+        <!-- 图片对比（取坐标/颜色/区域，v3.67） -->
+        <activity
+            android:name=".ui.ImageCompareActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
             android:theme="@style/Theme.ArknightsAutoClicker" />
 

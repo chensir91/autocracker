@@ -584,21 +584,29 @@ class MainActivity : AppCompatActivity() {
         val myAdapter = SchemeAdapter(
             schemes = mySchemes,
             onItemClick = { flow ->
-                val (w, h) = ScreenUtils.realSize(this@MainActivity)
-                if (flow.blocks.isBasicActionFlow()) {
-                    val points = FlowLegacy.blocksToPoints(flow.blocks, w, h)
-                    floatingService?.loadScheme(ClickScheme(flow.name, points))
-                    refreshPointList()
-                    Toast.makeText(this@MainActivity,
-                        "已加载: ${flow.name} (${points.size}个点位)",
-                        Toast.LENGTH_SHORT).show()
+                if (flow.source == "builtin") {
+                    // 内置定义/演示方案：只供查看，不执行
+                    startActivity(Intent(this@MainActivity, FlowEditorActivity::class.java).apply {
+                        putExtra(FlowEditorActivity.EXTRA_MODE, "scheme")
+                        putExtra(FlowEditorActivity.EXTRA_NAME, flow.name)
+                    })
                 } else {
-                    val service = floatingService
-                    if (service == null) {
-                        Toast.makeText(this@MainActivity, "悬浮窗服务未启动，请先开启无障碍服务", Toast.LENGTH_SHORT).show()
+                    val (w, h) = ScreenUtils.realSize(this@MainActivity)
+                    if (flow.blocks.isBasicActionFlow()) {
+                        val points = FlowLegacy.blocksToPoints(flow.blocks, w, h)
+                        floatingService?.loadScheme(ClickScheme(flow.name, points))
+                        refreshPointList()
+                        Toast.makeText(this@MainActivity,
+                            "已加载: ${flow.name} (${points.size}个点位)",
+                            Toast.LENGTH_SHORT).show()
                     } else {
-                        service.startFlowScheme(flow)
-                        Toast.makeText(this@MainActivity, "开始执行积木方案: ${flow.name}", Toast.LENGTH_SHORT).show()
+                        val service = floatingService
+                        if (service == null) {
+                            Toast.makeText(this@MainActivity, "悬浮窗服务未启动，请先开启无障碍服务", Toast.LENGTH_SHORT).show()
+                        } else {
+                            service.startFlowScheme(flow)
+                            Toast.makeText(this@MainActivity, "开始执行积木方案: ${flow.name}", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
                 dialog.dismiss()

@@ -1,11 +1,13 @@
 package com.autoclicker.arknights.ui
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.os.Bundle
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.autoclicker.arknights.data.FlowBlock
 import com.autoclicker.arknights.data.FlowDefaults
@@ -43,6 +45,17 @@ class FlowEditorActivity : AppCompatActivity() {
 
     private val draftPrefs by lazy {
         getSharedPreferences("flow_editor_draft", android.content.Context.MODE_PRIVATE)
+    }
+
+    private val compareLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            val json = res.data?.getStringExtra(ImageCompareActivity.EXTRA_RESULT)
+            if (!json.isNullOrBlank()) {
+                webView.evaluateJavascript(
+                    "editor.onImageCompareResult(${gson.toJson(json)})", null
+                )
+            }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -185,6 +198,17 @@ class FlowEditorActivity : AppCompatActivity() {
         @JavascriptInterface
         fun onTestRun(name: String, json: String) {
             runOnUiThread { save(name, json, true) }
+        }
+
+        @JavascriptInterface
+        fun openImageCompare() {
+            runOnUiThread {
+                try {
+                    compareLauncher.launch(Intent(this@FlowEditorActivity, ImageCompareActivity::class.java))
+                } catch (e: Exception) {
+                    Toast.makeText(this@FlowEditorActivity, "打不开图片对比界面: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
 
         @JavascriptInterface

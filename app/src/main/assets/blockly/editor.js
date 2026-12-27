@@ -23,6 +23,7 @@
   }
 
   function simple(type, label, args, colour) {
+    BLOCK_TITLES[type] = titleOf(label);
     return {
       type: type,
       message0: label,
@@ -35,6 +36,7 @@
   }
 
   function condition(type, label, args, colour) {
+    BLOCK_TITLES[type] = titleOf(label);
     return {
       type: type,
       message0: label,
@@ -45,23 +47,25 @@
     };
   }
 
-  var RULE_OPTIONS = [
-    ['START黄字', 'START黄字'],
-    ['开始唤醒灰', '开始唤醒灰'],
-    ['今日配给黄', '今日配给黄'],
-    ['弹窗X灰圆', '弹窗X灰圆'],
-    ['确认按钮白', '确认按钮白'],
-    ['蓝底铃铛', '蓝底铃铛'],
-    ['橙色收取', '橙色收取'],
-    ['已收灰', '已收灰'],
-    ['访问下位橙', '访问下位橙'],
-    ['公招空槽蓝', '公招空槽蓝'],
-    ['公招确认蓝', '公招确认蓝'],
-    ['购买物品橙', '购买物品橙'],
-    ['任务收集蓝', '任务收集蓝'],
-    ['NEW红', 'NEW红'],
-    ['快捷置入橙', '快捷置入橙']
-  ];
+  // 颜色规则：界面上显示代表色的 #RRGGBB，存的值还是规则名（执行器按名字取规则）
+  var RULE_HEX = {
+    'START黄字': '#EACC28',
+    '开始唤醒灰': '#625D5D',
+    '今日配给黄': '#F0BE28',
+    '弹窗X灰圆': '#666666',
+    '确认按钮白': '#FFFFFF',
+    '蓝底铃铛': '#28A0E6',
+    '橙色收取': '#DC6E28',
+    '已收灰': '#6E6E6E',
+    '访问下位橙': '#E66E28',
+    '公招空槽蓝': '#0AA0E6',
+    '公招确认蓝': '#2888E6',
+    '购买物品橙': '#E66E1E',
+    '任务收集蓝': '#288CE6',
+    'NEW红': '#821E28',
+    '快捷置入橙': '#D26E28'
+  };
+  var RULE_OPTIONS = Object.keys(RULE_HEX).map(function (k) { return [RULE_HEX[k], k]; });
 
   var MODULE_OPTIONS = [
     ['进游戏', 'ENTER_GAME'],
@@ -83,6 +87,12 @@
   var RECOG = 160;
   var CTRL = 45;
   var MODULE_COLOUR = 280;
+
+  var BLOCK_TITLES = {};
+  function titleOf(label) {
+    var head = String(label).split(/%\d+/)[0];
+    return head.replace(/[「」（）()%：:，,。]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14);
+  }
 
   var defs = [
     // ============ 动作 ============
@@ -284,6 +294,17 @@
 
   Blockly.defineBlocksWithJsonArray(defs);
 
+  BLOCK_TITLES['ac_if'] = '如果';
+  BLOCK_TITLES['ac_while'] = '当…成立时重复';
+  BLOCK_TITLES['ac_repeat'] = '重复 N 次';
+  BLOCK_TITLES['cond_num_cmp'] = '数值比较';
+  BLOCK_TITLES['cond_ocr_num_cmp'] = 'OCR 数字比较';
+  BLOCK_TITLES['ac_number'] = '数字';
+  BLOCK_TITLES['ac_round'] = '第几轮';
+  BLOCK_TITLES['cond_and'] = '且';
+  BLOCK_TITLES['cond_or'] = '或';
+  BLOCK_TITLES['cond_not'] = '不是';
+
   var toolbox = {
     kind: 'categoryToolbox',
     contents: [
@@ -358,6 +379,31 @@
     ]
   };
 
+  // 修 Blockly 10.4.3 的多指触控死循环（上游 PR #8470）：
+  // 两根手指拖积木时 handleTouchMove -> handleMove -> handleTouchMove 无限递归，报
+  // "RangeError: Maximum call stack size exceeded"。
+  if (Blockly.Gesture && Blockly.Gesture.prototype && Blockly.Touch &&
+      typeof Blockly.Touch.getTouchIdentifierFromEvent === 'function') {
+    Blockly.Gesture.prototype.handleTouchMove = function (e) {
+      var pointerId = Blockly.Touch.getTouchIdentifierFromEvent(e);
+      this.cachedPoints.set(pointerId, this.getTouchPoint(e));
+      if (this.isPinchZoomEnabled && this.cachedPoints.size === 2) {
+        this.handlePinch(e);
+      } else {
+        this.updateFromEvent(e);
+        if (this.workspaceDragger) {
+          this.workspaceDragger.drag(this.currentDragDeltaXY);
+        } else if (this.blockDragger) {
+          this.blockDragger.drag(this.mostRecentEvent, this.currentDragDeltaXY);
+        } else if (this.bubbleDragger) {
+          this.bubbleDragger.dragBubble(this.mostRecentEvent, this.currentDragDeltaXY);
+        }
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+  }
+
   var workspace = Blockly.inject('blocklyDiv', {
     toolbox: toolbox,
     renderer: 'zelos',
@@ -419,11 +465,13 @@
     return list;
   }
 
-  function condToFlow(block) {
+  function condToFlow(block, depth) {
+    depth = depth || 0;
     var out = { type: block.type, fields: getFields(block), args: [] };
+    if (depth > 200) return out;
     ['A', 'B'].forEach(function (name) {
       var target = block.getInputTargetBlock(name);
-      if (target) out.args.push(condToFlow(target));
+      if (target) out.args.push(condToFlow(target, depth + 1));
     });
     return out;
   }
@@ -523,8 +571,18 @@
     return out;
   }
 
-  function getFlowJson() {
-    return JSON.stringify(workspaceToFlow());
+  function statusError(err) {
+    var el = document.getElementById('status');
+    if (el) el.textContent = 'JS 错误: ' + (err && err.message ? err.message : String(err));
+  }
+
+  function getFlowJsonSafe() {
+    try {
+      return JSON.stringify(workspaceToFlow());
+    } catch (err) {
+      statusError(err);
+      return null;
+    }
   }
 
   function workspaceToFlow() {
@@ -538,25 +596,393 @@
   function notifyChanged() {
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
-      var json = getFlowJson();
-      if (json !== lastSentJson && window.Android && window.Android.onFlowChanged) {
-        lastSentJson = json;
-        window.Android.onFlowChanged(json, document.getElementById('flowName').value);
+      try {
+        var json = getFlowJsonSafe();
+        if (json === null) return;
+        if (json !== lastSentJson && window.Android && window.Android.onFlowChanged) {
+          lastSentJson = json;
+          window.Android.onFlowChanged(json, document.getElementById('flowName').value);
+        }
+      } catch (err) {
+        statusError(err);
       }
     }, 800);
   }
 
+  // ===================== 底部属性条 =====================
+
+  var FIELD_LABELS = {
+    text: '文字', area: '区域', ocr_area: '文字区域', color_area: '颜色区域',
+    areas: '区域列表', exclude: '排除区域', desc: '界面', features: '界面特征',
+    rule: '颜色', timeout: '超时', interval: '间隔', ms: '等待', duration: '时长',
+    count: '次数', times: '重复次数', tolerance: '容差', retry_ms: '重试等待',
+    value: '值', min: '最小占比', color: '颜色值', on_missing: '找不到时',
+    op: '比较', module: '模块', mode_a: '取值A', mode_b: '取值B',
+    area_a: '区域A', area_b: '区域B', x: 'X', y: 'Y', fx: '兜底X', fy: '兜底Y',
+    end_x: '终点X', end_y: '终点Y'
+  };
+  var NUM_FIELDS = ['duration', 'ms', 'timeout', 'interval', 'count', 'times', 'tolerance', 'retry_ms', 'value', 'min'];
+  var AREA_FIELDS = ['area', 'ocr_area', 'color_area', 'exclude'];
+  var FIELD_UNITS = {
+    ms: '毫秒', duration: '毫秒', timeout: '毫秒', interval: '毫秒', retry_ms: '毫秒',
+    count: '次', times: '次'
+  };
+
+  var currentBlock = null;
+  var readers = [];
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  function makePill(value, wide) {
+    var inp = document.createElement('input');
+    inp.type = 'text';
+    inp.setAttribute('inputmode', 'decimal');
+    inp.className = 'pw-pill' + (wide ? ' wide' : '');
+    inp.value = (value === undefined || value === null) ? '' : String(value);
+    return inp;
+  }
+
+  function hidePropPanel() {
+    var bar = document.getElementById('propbar');
+    if (bar) bar.style.display = 'none';
+    var wrap = document.getElementById('propFields');
+    if (wrap) wrap.innerHTML = '';
+    readers = [];
+    currentBlock = null;
+  }
+
+  function showPropPanel(block) {
+    if (!block || (block.isDisposed && block.isDisposed())) return;
+    if (!block.workspace || block.workspace !== workspace) { hidePropPanel(); return; }
+    var bar = document.getElementById('propbar');
+    if (currentBlock === block && bar.style.display === 'flex') return;
+
+    var wrap = document.getElementById('propFields');
+    wrap.innerHTML = '';
+    readers = [];
+    currentBlock = block;
+
+    var fields = [];
+    block.inputList.forEach(function (inp) {
+      inp.fieldRow.forEach(function (f) { if (f.name) fields.push(f); });
+    });
+    var byName = {};
+    fields.forEach(function (f) { byName[f.name] = f; });
+    var used = {};
+    document.getElementById('propTitle').textContent = '参数：' + (BLOCK_TITLES[block.type] || block.type);
+
+    function addUnit(parent, text) {
+      if (text) parent.appendChild(el('span', 'pw-unit', text));
+    }
+
+    function addPair(fa, fb, la, lb) {
+      var w = el('span', 'pw');
+      w.appendChild(el('span', 'pw-label', la));
+      var ia = makePill(fa.getValue());
+      w.appendChild(ia);
+      addUnit(w, '%');
+      w.appendChild(el('span', 'pw-label', lb));
+      var ib = makePill(fb.getValue());
+      w.appendChild(ib);
+      addUnit(w, '%');
+      wrap.appendChild(w);
+      readers.push(function () {
+        return [[fa.name, ia.value.trim()], [fb.name, ib.value.trim()]];
+      });
+    }
+
+    function addRegionWidget(f) {
+      var raw = String(f.getValue() || '').trim();
+      var nums = raw ? raw.split(',').map(function (s) { return s.trim(); }) : ['', '', '', ''];
+      var w = el('span', 'pw');
+      w.appendChild(el('span', 'pw-label', FIELD_LABELS[f.name] || '区域'));
+      var box = el('span', 'pw-coord');
+      var inputs = [];
+      ['左', '上', '右', '下'].forEach(function (lbl, i) {
+        box.appendChild(el('span', 'pw-label', lbl));
+        var inp = makePill(i < nums.length ? nums[i] : '');
+        box.appendChild(inp);
+        inputs.push(inp);
+      });
+      w.appendChild(box);
+      wrap.appendChild(w);
+      readers.push(function () {
+        var vals = inputs.map(function (i) { return i.value.trim(); });
+        return [[f.name, vals.join('') === '' ? '' : vals.join(',')]];
+      });
+    }
+
+    function addAreasWidget(f) {
+      var rows = String(f.getValue() || '').split(';').map(function (x) { return x.trim(); }).filter(function (x) { return x.length > 0; });
+      if (!rows.length) rows = [''];
+      var w = el('span', 'pw');
+      w.appendChild(el('span', 'pw-label', FIELD_LABELS[f.name] || '区域'));
+      var box = el('span', 'pw-areas');
+      var inputs = [];
+      rows.forEach(function (row) {
+        var r = el('div', 'pw-areas-row');
+        var nums = row.split(',');
+        ['左', '上', '右', '下'].forEach(function (lbl, i) {
+          r.appendChild(el('span', 'pw-label', lbl));
+          var inp = makePill(i < nums.length ? nums[i].trim() : '');
+          r.appendChild(inp);
+          inputs.push(inp);
+        });
+        box.appendChild(r);
+      });
+      w.appendChild(box);
+      wrap.appendChild(w);
+      readers.push(function () {
+        var out = [];
+        for (var i = 0; i < inputs.length; i += 4) {
+          var vals = [inputs[i].value.trim(), inputs[i + 1].value.trim(), inputs[i + 2].value.trim(), inputs[i + 3].value.trim()];
+          if (vals.join('') !== '') out.push(vals.join(','));
+        }
+        return [[f.name, out.join(';')]];
+      });
+    }
+
+    fields.forEach(function (f) {
+      if (!f.name || used[f.name]) return;
+      if (f instanceof Blockly.FieldDropdown) {
+        var w = el('span', 'pw');
+        w.appendChild(el('span', 'pw-label', FIELD_LABELS[f.name] || f.name));
+        var sel = document.createElement('select');
+        sel.className = 'pw-select';
+        var opts = f.getOptions(false);
+        opts.forEach(function (op) {
+          var o = document.createElement('option');
+          o.value = op[1];
+          o.textContent = op[0];
+          sel.appendChild(o);
+        });
+        sel.value = String(f.getValue());
+        w.appendChild(sel);
+        wrap.appendChild(w);
+        readers.push((function (field, select) {
+          return function () { return [[field.name, select.value]]; };
+        })(f, sel));
+        used[f.name] = true;
+        return;
+      }
+      // 坐标成对字段
+      var partner = null;
+      if (f.name === 'x' && byName.y) partner = 'y';
+      else if (f.name === 'fx' && byName.fy) partner = 'fy';
+      else if (f.name === 'end_x' && byName.end_y) partner = 'end_y';
+      if (partner) {
+        addPair(f, byName[partner],
+          f.name === 'fx' ? '兜底X' : (f.name === 'end_x' ? '终点X' : 'X'),
+          partner === 'fy' ? '兜底Y' : (partner === 'end_y' ? '终点Y' : 'Y'));
+        used[f.name] = true;
+        used[partner] = true;
+        return;
+      }
+      if (AREA_FIELDS.indexOf(f.name) >= 0) { addRegionWidget(f); used[f.name] = true; return; }
+      if (f.name === 'areas') { addAreasWidget(f); used[f.name] = true; return; }
+      if (NUM_FIELDS.indexOf(f.name) >= 0) {
+        var nw = el('span', 'pw');
+        nw.appendChild(el('span', 'pw-label', FIELD_LABELS[f.name] || f.name));
+        var inp = makePill(f.getValue());
+        nw.appendChild(inp);
+        addUnit(nw, FIELD_UNITS[f.name] || '');
+        wrap.appendChild(nw);
+        readers.push((function (field, input) {
+          return function () { return [[field.name, input.value.trim()]]; };
+        })(f, inp));
+        used[f.name] = true;
+        return;
+      }
+      var tw = el('span', 'pw');
+      tw.appendChild(el('span', 'pw-label', FIELD_LABELS[f.name] || f.name));
+      var tinp = makePill(f.getValue(), true);
+      tw.appendChild(tinp);
+      wrap.appendChild(tw);
+      readers.push((function (field, input) {
+        return function () { return [[field.name, input.value.trim()]]; };
+      })(f, tinp));
+      used[f.name] = true;
+    });
+
+    if (!fields.length) {
+      wrap.appendChild(el('span', 'pw-label', '这个积木没有可填的参数'));
+    }
+    bar.style.display = 'flex';
+  }
+
+  document.getElementById('btnApply').addEventListener('click', function () {
+    var block = currentBlock;
+    if (!block || (block.isDisposed && block.isDisposed())) { hidePropPanel(); return; }
+    try {
+      readers.forEach(function (read) {
+        read().forEach(function (pair) {
+          var field = block.getField(pair[0]);
+          if (field) block.setFieldValue(pair[1], pair[0]);
+        });
+      });
+      try { block.unselect(); } catch (e) {}
+      hidePropPanel();
+    } catch (err) {
+      statusError(err);
+    }
+  });
+
+  document.getElementById('btnCloseProp').addEventListener('click', function () {
+    var block = currentBlock;
+    if (block) { try { block.unselect(); } catch (e) {} }
+    hidePropPanel();
+  });
+
+  // 让积木里的输入框不再调起 Blockly 自己的内联编辑器（手机上点不开），
+  // 点字段直接选中积木，在底部属性条里编辑。下拉框保留自己的菜单。
+  if (Blockly.Field && Blockly.Field.prototype && Blockly.Field.prototype.showEditor_) {
+    Blockly.Field.prototype.showEditor_ = function () {
+      try {
+        var b = this.getSourceBlock ? this.getSourceBlock() : null;
+        if (b && b.workspace === workspace) {
+          b.select();
+          showPropPanel(b);
+        }
+      } catch (err) { statusError(err); }
+    };
+  }
+
+  // ===================== 图片对比回传 =====================
+
+  var compareResult = null;
+
+  function fmtNum(n) {
+    var v = Number(n);
+    if (!isFinite(v)) return '';
+    return String(Math.round(v * 10) / 10);
+  }
+
+  function hideChooser() {
+    document.getElementById('chooser').style.display = 'none';
+    compareResult = null;
+  }
+
+  function pointChoices(p) {
+    var x = fmtNum(p.x), y = fmtNum(p.y);
+    var color = p.color || '#FFFFFFFF';
+    return [
+      { label: '点击 x,y', type: 'ac_click', fields: function () { return { x: x, y: y }; } },
+      { label: '长按 x,y', type: 'ac_long_press', fields: function () { return { x: x, y: y, duration: '500' }; } },
+      { label: '等待像素颜色', type: 'ac_wait_pixel', fields: function () { return { color: color, x: x, y: y, tolerance: '30', timeout: '30000' }; } }
+    ];
+  }
+
+  function regionChoices(r) {
+    var area = fmtNum(r.l) + ',' + fmtNum(r.t) + ',' + fmtNum(r.r) + ',' + fmtNum(r.b);
+    return [
+      { label: '点击文字（区域）', type: 'ac_click_ocr', fields: function () { return { text: '', area: area, timeout: '30000', interval: '500', on_missing: 'skip', fx: '', fy: '' }; } },
+      { label: '等待文字（区域）', type: 'ac_wait_ocr', fields: function () { return { text: '', area: area, timeout: '30000', interval: '500' }; } },
+      { label: '确认界面（区域）', type: 'ac_ensure_screen', fields: function () { return { desc: '', features: '|' + area, timeout: '30000' }; } },
+      { label: '颜色搜索点击（区域）', type: 'ac_click_color', fields: function () { return { rule: '确认按钮白', area: area, timeout: '0', interval: '300', min: '', exclude: '', on_missing: 'skip', fx: '', fy: '' }; } }
+    ];
+  }
+
+  function showChooser(result) {
+    compareResult = result;
+    var box = document.getElementById('chooserBox');
+    box.innerHTML = '';
+    var title = el('div', '', '');
+    title.id = 'chooserTitle';
+    title.textContent = result.kind === 'point'
+      ? ('点坐标 ' + fmtNum(result.x) + '%, ' + fmtNum(result.y) + '%   颜色 ' + (result.color || ''))
+      : ('区域 左' + fmtNum(result.l) + '% 上' + fmtNum(result.t) + '% 右' + fmtNum(result.r) + '% 下' + fmtNum(result.b) + '%');
+    box.appendChild(title);
+    var choices = result.kind === 'point' ? pointChoices(result) : regionChoices(result);
+    choices.forEach(function (choice) {
+      var btn = el('button', 'choiceBtn', choice.label);
+      btn.addEventListener('click', function () {
+        hideChooser();
+        insertBlockAtBlank(choice.type, choice.fields());
+      });
+      box.appendChild(btn);
+    });
+    var cancel = el('button', 'choiceBtn', '取消');
+    cancel.id = 'chooserCancel';
+    cancel.addEventListener('click', hideChooser);
+    box.appendChild(cancel);
+    document.getElementById('chooser').style.display = 'flex';
+  }
+
+  function insertBlockAtBlank(type, fields) {
+    try {
+      var block = workspace.newBlock(type);
+      block.initSvg();
+      block.render();
+      if (fields) {
+        for (var k in fields) {
+          if (block.getField(k)) {
+            try { block.setFieldValue(String(fields[k]), k); } catch (e) {}
+          }
+        }
+      }
+      var n = workspace.getTopBlocks(false).length;
+      var m = workspace.getMetrics ? workspace.getMetrics() : null;
+      var left = (m && isFinite(m.viewLeft)) ? m.viewLeft : (workspace.scrollX || 0);
+      var top = (m && isFinite(m.viewTop)) ? m.viewTop : (workspace.scrollY || 0);
+      block.moveBy(left + 60 + (n % 4) * 36, top + 60 + (n % 4) * 36);
+      try { block.select(); } catch (e) {}
+      try { if (workspace.centerOnBlock) workspace.centerOnBlock(block.id); } catch (e) {}
+      dirty = true;
+      notifyChanged();
+      showPropPanel(block);
+    } catch (err) {
+      statusError(err);
+    }
+  }
+
+  // ===================== 事件 =====================
+
+  workspace.addChangeListener(function (e) {
+    if (loadingFlow) return;
+    try {
+      if (e && (e.type === 'selected' || e.type === 'click')) {
+        if (e.type === 'click') {
+          var clicked = e.blockId ? workspace.getBlockById(e.blockId) : null;
+          if (clicked) showPropPanel(clicked);
+          return;
+        }
+        var id = e.newElementId;
+        var blk = id ? workspace.getBlockById(id) : null;
+        if (blk) showPropPanel(blk); else hidePropPanel();
+        return;
+      }
+      if (e && e.isUiEvent) return;
+      if (currentBlock && currentBlock.isDisposed && currentBlock.isDisposed()) hidePropPanel();
+      dirty = true;
+      notifyChanged();
+    } catch (err) {
+      statusError(err);
+    }
+  });
+
+  function updateCount() {
+    if (loadingFlow) return;
+    var n = workspace.getAllBlocks(false).length;
+    document.getElementById('status').textContent = n + ' 块积木';
+  }
   workspace.addChangeListener(function (e) {
     if (loadingFlow) return;
     if (e && e.isUiEvent) return;
-    dirty = true;
-    notifyChanged();
+    try { updateCount(); } catch (err) { statusError(err); }
   });
+
+  // ===================== 对外 API =====================
 
   window.editor = {
     loadFlow: function (blocksJson, name, testable) {
       var loading = document.getElementById('loading');
       if (loading) loading.style.display = 'flex';
+      hidePropPanel();
       try {
         var blocks = typeof blocksJson === 'string' ? JSON.parse(blocksJson) : blocksJson;
         blocks = sanitizeBlocks(blocks);
@@ -579,21 +1005,27 @@
         var n = workspace.getAllBlocks(false).length;
         document.getElementById('status').textContent = n + ' 块积木';
       } catch (err) {
-        document.getElementById('status').textContent = '加载失败: ' + err.message;
+        statusError(err);
       } finally {
         hideLoading();
       }
     },
-    getFlowJson: getFlowJson,
-    getDirtyJson: function () { return dirty ? getFlowJson() : ''; }
+    getFlowJson: getFlowJsonSafe,
+    getDirtyJson: function () { return dirty ? (getFlowJsonSafe() || '') : ''; },
+    onImageCompareResult: function (json) {
+      try {
+        var r = typeof json === 'string' ? JSON.parse(json) : json;
+        if (r && r.kind) showChooser(r);
+      } catch (err) {
+        statusError(err);
+      }
+    },
+    insertBlockAtBlank: insertBlockAtBlank
   };
 
-  function updateCount() {
-    if (loadingFlow) return;
-    var n = workspace.getAllBlocks(false).length;
-    document.getElementById('status').textContent = n + ' 块积木';
-  }
-  workspace.addChangeListener(updateCount);
+  document.getElementById('btnImageCompare').addEventListener('click', function () {
+    if (window.Android && window.Android.openImageCompare) window.Android.openImageCompare();
+  });
 
   document.getElementById('btnSave').addEventListener('click', function () {
     var name = document.getElementById('flowName').value.trim();
@@ -601,10 +1033,12 @@
       document.getElementById('status').textContent = '请填写方案名称';
       return;
     }
+    var json = getFlowJsonSafe();
+    if (json === null) return;
     if (window.Android && window.Android.onSave) {
-      window.Android.onSave(name, getFlowJson());
+      window.Android.onSave(name, json);
       dirty = false;
-      lastSentJson = getFlowJson();
+      lastSentJson = json;
     }
   });
 
@@ -614,16 +1048,19 @@
       document.getElementById('status').textContent = '请填写方案名称';
       return;
     }
+    var json = getFlowJsonSafe();
+    if (json === null) return;
     if (window.Android && window.Android.onTestRun) {
-      window.Android.onTestRun(name, getFlowJson());
+      window.Android.onTestRun(name, json);
       dirty = false;
-      lastSentJson = getFlowJson();
+      lastSentJson = json;
     }
   });
 
   document.getElementById('btnClose').addEventListener('click', function () {
+    var json = dirty ? (getFlowJsonSafe() || '') : '';
     if (window.Android && window.Android.onClose) {
-      window.Android.onClose(dirty ? getFlowJson() : '', document.getElementById('flowName').value.trim());
+      window.Android.onClose(json, document.getElementById('flowName').value.trim());
     }
   });
 
@@ -632,8 +1069,14 @@
   });
 
   window.addEventListener('error', function (e) {
-    var el = document.getElementById('status');
-    if (el) el.textContent = 'JS 错误: ' + (e && e.message ? e.message : '未知');
+    var el2 = document.getElementById('status');
+    if (!el2) return;
+    var loc = '';
+    if (e && e.filename) {
+      var slash = e.filename.lastIndexOf('/');
+      loc = ' @' + e.filename.substring(slash + 1) + ':' + e.lineno + ':' + e.colno;
+    }
+    el2.textContent = 'JS 错误: ' + (e && e.message ? e.message : '未知') + loc;
   });
 
   if (window.Android && window.Android.onEditorReady) {

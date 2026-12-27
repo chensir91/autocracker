@@ -25,6 +25,8 @@ class SettingsManager(context: Context) {
         private const val KEY_MODULE_FLOWS = "module_flows_v2"
         private const val KEY_FLOWS_MIGRATED = "flows_migrated_v1"
         private const val KEY_FLOWS_REPAIR = "flows_repair_v2"
+        private const val KEY_FLOWS_DEFINITION = "flows_definition_v1"
+        private const val DEFINITION_SCHEME_NAME = "特殊积木定义"
         
         // 安全性设置
         private const val KEY_OFFSET_RANGE = "offset_range"
@@ -219,7 +221,29 @@ class SettingsManager(context: Context) {
             }
         }
         repairTruncatedFlowsIfNeeded()
+        ensureDefinitionScheme()
         return readFlowsRaw()
+    }
+
+    /** 内置一个「特殊积木定义」方案（只加一次；用户删掉后不再自动加回） */
+    private fun ensureDefinitionScheme() {
+        if (prefs.getBoolean(KEY_FLOWS_DEFINITION, false)) return
+        val flows = readFlowsRaw().toMutableList()
+        var changed = false
+        if (flows.none { it.name == DEFINITION_SCHEME_NAME }) {
+            flows.add(
+                FlowScheme(
+                    name = DEFINITION_SCHEME_NAME,
+                    blocks = FlowDefine.blocks(),
+                    source = "builtin"
+                )
+            )
+            changed = true
+        }
+        val edit = prefs.edit().putBoolean(KEY_FLOWS_DEFINITION, true)
+        if (changed) edit.putString(KEY_FLOWS, gson.toJson(flows))
+        edit.apply()
+        if (changed) debugLog("已加入内置方案：$DEFINITION_SCHEME_NAME")
     }
 
     /**
