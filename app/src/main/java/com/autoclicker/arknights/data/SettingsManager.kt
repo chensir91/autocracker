@@ -26,6 +26,9 @@ class SettingsManager(context: Context) {
         private const val KEY_FLOWS_MIGRATED = "flows_migrated_v1"
         private const val KEY_FLOWS_REPAIR = "flows_repair_v2"
         private const val KEY_FLOWS_DEFINITION = "flows_definition_v1"
+        // v3.69：全局「定义积木」；内置「特殊积木定义」方案换成定义积木示例
+        private const val KEY_PROCEDURES = "flow_procedures_v1"
+        private const val KEY_FLOWS_DEFINITION_V2 = "flows_definition_v2"
         private const val DEFINITION_SCHEME_NAME = "特殊积木定义"
         
         // 安全性设置
@@ -225,12 +228,16 @@ class SettingsManager(context: Context) {
         return readFlowsRaw()
     }
 
-    /** 内置一个「特殊积木定义」方案（只加一次；用户删掉后不再自动加回） */
+    /**
+     * 内置「特殊积木定义」示例方案（只加一次；用户删掉后不再自动加回）。
+     * v3.69：把旧版说明方案换成用「定义积木/调用积木/参数」写的新示例；
+     * 同时确保全局定义库有示例（只在新键不存在时种入，用户删空后不再种）。
+     */
     private fun ensureDefinitionScheme() {
-        if (prefs.getBoolean(KEY_FLOWS_DEFINITION, false)) return
         val flows = readFlowsRaw().toMutableList()
+        val hadFlag = prefs.getBoolean(KEY_FLOWS_DEFINITION, false)
         var changed = false
-        if (flows.none { it.name == DEFINITION_SCHEME_NAME }) {
+        if (!hadFlag && flows.none { it.name == DEFINITION_SCHEME_NAME }) {
             flows.add(
                 FlowScheme(
                     name = DEFINITION_SCHEME_NAME,
@@ -240,11 +247,49 @@ class SettingsManager(context: Context) {
             )
             changed = true
         }
-        val edit = prefs.edit().putBoolean(KEY_FLOWS_DEFINITION, true)
+        if (!prefs.getBoolean(KEY_FLOWS_DEFINITION_V2, false)) {
+            val idx = flows.indexOfFirst { it.name == DEFINITION_SCHEME_NAME }
+            if (idx >= 0 && flows[idx].source == "builtin") {
+                flows[idx] = flows[idx].copy(
+                    blocks = FlowDefine.blocks(),
+                    updatedAt = System.currentTimeMillis()
+                )
+                changed = true
+            }
+        }
+        val edit = prefs.edit()
+            .putBoolean(KEY_FLOWS_DEFINITION, true)
+            .putBoolean(KEY_FLOWS_DEFINITION_V2, true)
         if (changed) edit.putString(KEY_FLOWS, gson.toJson(flows))
         edit.apply()
-        if (changed) debugLog("已加入内置方案：$DEFINITION_SCHEME_NAME")
+        if (changed) debugLog("已更新/加入内置方案：$DEFINITION_SCHEME_NAME")
+        if (!prefs.contains(KEY_PROCEDURES)) {
+            saveAllProcedures(FlowDefine.sampleProcedures())
+            debugLog("已种入示例全局定义：找字并点")
+        }
     }
+
+    // ==================== 全局定义积木（v3.69） ====================
+
+    fun getAllProcedures(): List<FlowProcedure> {
+        if (!prefs.contains(KEY_PROCEDURES)) {
+            saveAllProcedures(FlowDefine.sampleProcedures())
+        }
+        val json = prefs.getString(KEY_PROCEDURES, null)
+        if (json.isNullOrBlank()) return emptyList()
+        return try {
+            gson.fromJson(json, Array<FlowProcedure>::class.java)?.toList() ?: emptyList()
+        } catch (e: Exception) {
+            debugLog("getAllProcedures 解析失败: ${e.message}")
+            emptyList()
+        }
+    }
+
+    fun saveAllProcedures(procedures: List<FlowProcedure>) {
+        prefs.edit().putString(KEY_PROCEDURES, gson.toJson(procedures)).apply()
+    }
+
+    fun rawProceduresJson(): String? = prefs.getString(KEY_PROCEDURES, null)
 
     /**
      * v3.62 的保存 bug 会把方案截断成只剩 1 个积木（打开后返回也会触发）。
@@ -341,16 +386,25 @@ class SettingsManager(context: Context) {
         if (a.type != b.type) return false
         if (a.disabled != b.disabled) return false
         if (a.fields != b.fields) return false
+        if (a.extra != b.extra) return false
         if (!sameCondContent(a.cond, b.cond)) return false
+        if (!sameCondMap(a.inputs, b.inputs)) return false
         if (!sameFlowContent(a.children, b.children)) return false
         if (!sameFlowContent(a.elseChildren, b.elseChildren)) return false
         return true
+    }
+
+    private fun sameCondMap(a: Map<String, FlowCondition>?, b: Map<String, FlowCondition>?): Boolean {
+        if (a == null || b == null) return a == b
+        if (a.keys != b.keys) return false
+        return a.all { (k, v) -> sameCondContent(v, b[k]) }
     }
 
     private fun sameCondContent(a: FlowCondition?, b: FlowCondition?): Boolean {
         if (a == null || b == null) return a == b
         if (a.type != b.type) return false
         if (a.fields != b.fields) return false
+        if (!sameCondMap(a.inputs, b.inputs)) return false
         if (a.args.size != b.args.size) return false
         return a.args.indices.all { sameCondContent(a.args[it], b.args[it]) }
     }

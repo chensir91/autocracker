@@ -75,6 +75,10 @@
     .pw-coord .pw-pill { width: 46px; height: 26px; border-width: 1px; font-size: 12px; }
     .pw-areas { display: flex; flex-direction: column; gap: 2px; flex: 0 0 auto; }
     .pw-areas-row { display: flex; align-items: center; gap: 2px; }
+    .pw-btn {
+      height: 32px; border: none; border-radius: 16px; padding: 0 14px;
+      background: #8e24aa; color: #fff; font-size: 12px; flex: 0 0 auto;
+    }
     #chooser {
       position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 200;
       display: none; align-items: center; justify-content: center;
@@ -91,6 +95,44 @@
     }
     .choiceBtn:active { background: #c8e6c9; }
     #chooserCancel { background: #eceff1; color: #455a64; }
+    #procModal {
+      position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 220;
+      display: none; align-items: center; justify-content: center;
+      background: rgba(0, 0, 0, 0.45);
+    }
+    #procBox {
+      background: #fff; border-radius: 18px; padding: 18px 22px;
+      width: 86%; max-width: 800px; max-height: 90%; overflow-y: auto;
+      box-sizing: border-box;
+    }
+    .pm-title { font-size: 18px; font-weight: bold; color: #212121; }
+    .pm-sub { font-size: 12px; color: #757575; margin: 4px 0 12px; }
+    .pm-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+    .pm-label { width: 58px; font-size: 12px; color: #546e7a; flex: 0 0 auto; }
+    .pm-input, .pm-select {
+      height: 34px; border: 2px solid #66bb6a; border-radius: 18px;
+      padding: 0 10px; font-size: 13px; color: #212121; background: #fff;
+      box-sizing: border-box;
+    }
+    .pm-input { flex: 1; min-width: 0; }
+    .pm-row-name { flex: 1; min-width: 0; }
+    .pm-select { width: 110px; flex: 0 0 auto; }
+    .pm-del {
+      height: 34px; border: 1px solid #e57373; border-radius: 16px;
+      background: #ffebee; color: #c62828; padding: 0 12px; font-size: 12px;
+      flex: 0 0 auto;
+    }
+    .pm-section { font-size: 12px; color: #546e7a; margin-top: 10px; }
+    .pm-add {
+      height: 34px; border: 1px solid #66bb6a; border-radius: 16px;
+      background: #e8f5e9; color: #1b5e20; padding: 0 14px; font-size: 13px;
+      margin-top: 6px;
+    }
+    .pm-note { font-size: 11px; color: #757575; line-height: 1.7; margin-top: 12px; }
+    .pm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+    .pm-actions button { height: 36px; border: none; border-radius: 16px; padding: 0 20px; font-size: 13px; }
+    .pm-cancel { background: #eceff1; color: #455a64; }
+    .pm-ok { background: #2e7d32; color: #fff; }
   </style>
 </head>
 <body>
@@ -109,6 +151,27 @@
       <button id="btnCloseProp">关闭</button>
     </div>
     <div id="propFields"></div>
+  </div>
+  <div id="procModal">
+    <div id="procBox">
+      <div class="pm-title">编辑全局定义</div>
+      <div class="pm-sub">这个定义保存在全局，所有方案和模块都能调用</div>
+      <div class="pm-row">
+        <span class="pm-label">名称</span>
+        <input id="procName" class="pm-input" type="text" />
+      </div>
+      <div class="pm-section">参数</div>
+      <div id="procRows"></div>
+      <button id="procAdd" class="pm-add">＋ 添加参数</button>
+      <div class="pm-note">
+        类型可选：数字 / 文字 / 坐标 / 区域 / 颜色<br>
+        定义积木里用「参数」积木读取参数值；删除定义会让引用它的调用失效
+      </div>
+      <div class="pm-actions">
+        <button id="procCancel" class="pm-cancel">取消</button>
+        <button id="procOk" class="pm-ok">确定</button>
+      </div>
+    </div>
   </div>
   <div id="chooser">
     <div id="chooserBox">

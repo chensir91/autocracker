@@ -1,15 +1,15 @@
-/* autocracker 积木编辑器（v3.65）
+/* autocracker 积木编辑器（v3.69）
  * 使用离线 Blockly；积木 type 与 Kotlin 端 FlowTypes 一致。
  * 与 Android 通信：
  *   window.Android.onEditorReady()
- *   window.Android.onSave(name, flowJson)
- *   window.Android.onTestRun(name, flowJson)
- *   window.Android.onClose(json, name)   // json 为空表示没改动
- *   window.Android.onFlowChanged(json, name)  // 真正编辑时的草稿
+ *   window.Android.onSave(name, flowJson, proceduresJson)
+ *   window.Android.onTestRun(name, flowJson, proceduresJson)
+ *   window.Android.onClose(json, name, proceduresJson)   // json 为空表示没改动
+ *   window.Android.onFlowChanged(json, name, proceduresJson)  // 真正编辑时的草稿
  * 由 Android 调用：
- *   editor.loadFlow(blocksJson, name, canTest)
- *   editor.getFlowJson()
- *   editor.getDirtyJson()
+ *   editor.loadFlow(blocksJson, name, canTest, proceduresJson)
+ *   editor.getFlowJson() / editor.getProceduresJson()
+ *   editor.getDirtyJson() / editor.getDirtyState()
  */
 (function () {
   'use strict';
@@ -99,6 +99,8 @@
   }
 
   var VALUE_COLOUR = 265;
+  var START_COLOUR = 130;
+  var PROC_COLOUR = 290;
 
   var defs = [
     // ============ 值积木（v3.68） ============
@@ -116,6 +118,16 @@
       type: 'v_color', message0: '颜色 %1', args0: [
         fieldInput('color', '#FFFFFF')
       ], colour: VALUE_COLOUR, output: 'Color', tooltip: '颜色值（#RRGGBB）'
+    },
+    {
+      type: 'v_text', message0: '文字 %1', args0: [
+        fieldInput('text', '文字')
+      ], colour: VALUE_COLOUR, output: 'String', tooltip: '文字值（可接在 OCR 文字输入里）'
+    },
+    {
+      type: 'v_param', message0: '参数 %1', args0: [
+        fieldInput('name', '参数名')
+      ], colour: PROC_COLOUR, output: null, tooltip: '在定义积木里读取参数值'
     },
 
     // ============ 动作 ============
@@ -146,16 +158,16 @@
 
     // ============ 识别 / 等待 ============
     simple('ac_wait_ocr', '等待文字「%1」在 %2 最多 %3 毫秒 每 %4 毫秒检测', [
-      fieldInput('text', '基建'), inputValue('AREA', 'Area'),
+      inputValue('TEXT', 'String'), inputValue('AREA', 'Area'),
       fieldInput('timeout', '30000'), fieldInput('interval', '500')
     ], RECOG),
     simple('ac_click_ocr', '点击文字「%1」在 %2 最多 %3 毫秒 每 %4 毫秒；找不到 %5 点 %6', [
-      fieldInput('text', '基建'), inputValue('AREA', 'Area'),
+      inputValue('TEXT', 'String'), inputValue('AREA', 'Area'),
       fieldInput('timeout', '30000'), fieldInput('interval', '500'),
       dropdown('on_missing', ON_MISSING), inputValue('FALLBACK', 'Coord')
     ], RECOG),
     simple('ac_click_ocr_confirmed', '确认文字「%1」在 %2 后点击 %3 最多 %4 毫秒', [
-      fieldInput('text', '首页'), inputValue('AREA', 'Area'),
+      inputValue('TEXT', 'String'), inputValue('AREA', 'Area'),
       inputValue('POINT', 'Coord'), fieldInput('timeout', '5000')
     ], RECOG),
     simple('ac_click_color', '颜色 %1 在 %2 最多 %3 毫秒 每 %4 毫秒（密度≥%5 排除 %6）；找不到 %7 点 %8', [
@@ -169,7 +181,7 @@
       fieldInput('timeout', '30000'), fieldInput('interval', '500')
     ], RECOG),
     simple('ac_click_ocr_or_color', '点文字「%1」在 %2 最多 %3 毫秒；否则点颜色 %4 在 %5（等 %6 毫秒再试）；都没有 %7', [
-      fieldInput('text', '访问下位'), inputValue('OCR_AREA', 'Area'),
+      inputValue('TEXT', 'String'), inputValue('OCR_AREA', 'Area'),
       fieldInput('timeout', '10000'), inputValue('COLOR', 'Color'),
       inputValue('COLOR_AREA', 'Area'), fieldInput('retry_ms', '0'),
       dropdown('on_missing', ON_MISSING_LOOP)
@@ -237,14 +249,14 @@
 
     // ============ 条件 ============
     condition('cond_ocr_exists', '识别到文字「%1」在 %2', [
-      fieldInput('text', '基建'), inputValue('AREA', 'Area')
+      inputValue('TEXT', 'String'), inputValue('AREA', 'Area')
     ]),
     condition('cond_ocr_wait', '等到文字「%1」在 %2 最多 %3 毫秒 每 %4 毫秒检测', [
-      fieldInput('text', '基建'), inputValue('AREA', 'Area'),
+      inputValue('TEXT', 'String'), inputValue('AREA', 'Area'),
       fieldInput('timeout', '30000'), fieldInput('interval', '500')
     ]),
     condition('cond_ocr_wait_any', '等到文字之一「%1」（|分隔）在 %2 最多 %3 毫秒 每 %4 毫秒检测', [
-      fieldInput('text', '获得物资|获得信用'), inputValue('AREA', 'Area'),
+      inputValue('TEXT', 'String'), inputValue('AREA', 'Area'),
       fieldInput('timeout', '3000'), fieldInput('interval', '300')
     ]),
     condition('cond_color_exists', '识别到颜色 %1 在 %2', [
@@ -309,6 +321,13 @@
     condition('cond_false', '假', [])
   ];
 
+  // v3.69：OCR 文字改成值积木输入；新拖出来的积木等创建完成后补一个文字影子块作默认值
+  var TEXT_DEFAULTS = {
+    ac_wait_ocr: '基建', ac_click_ocr: '基建', ac_click_ocr_confirmed: '首页',
+    ac_click_ocr_or_color: '访问下位',
+    cond_ocr_exists: '基建', cond_ocr_wait: '基建', cond_ocr_wait_any: '获得物资|获得信用'
+  };
+
   Blockly.defineBlocksWithJsonArray(defs);
 
   BLOCK_TITLES['v_coord'] = '坐标';
@@ -324,10 +343,286 @@
   BLOCK_TITLES['cond_and'] = '且';
   BLOCK_TITLES['cond_or'] = '或';
   BLOCK_TITLES['cond_not'] = '不是';
+  BLOCK_TITLES['flow_start'] = '当流程开始';
+  BLOCK_TITLES['proc_def'] = '定义积木';
+  BLOCK_TITLES['proc_call'] = '调用积木';
+  BLOCK_TITLES['v_param'] = '参数';
+  BLOCK_TITLES['v_text'] = '文字';
+
+  // ============ v3.69 开始积木 / 定义积木 ============
+  var PROC_TYPE_OPTIONS = [
+    ['数字', 'number'], ['文字', 'text'], ['坐标', 'coord'], ['区域', 'area'], ['颜色', 'color']
+  ];
+  function makeBlockId(prefix) {
+    return (prefix || 'id') + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+  function typeLabel(t) {
+    for (var i = 0; i < PROC_TYPE_OPTIONS.length; i++) {
+      if (PROC_TYPE_OPTIONS[i][1] === t) return PROC_TYPE_OPTIONS[i][0];
+    }
+    return '数字';
+  }
+  function paramCheck(t) {
+    if (t === 'number') return 'Number';
+    if (t === 'text') return 'String';
+    if (t === 'coord') return 'Coord';
+    if (t === 'area') return 'Area';
+    if (t === 'color') return 'Color';
+    return null;
+  }
+  function normalizeParams(list) {
+    var out = [], used = {};
+    (list || []).forEach(function (p, i) {
+      var name = p && p.name != null ? String(p.name).trim() : '';
+      if (!name) name = '参数' + (i + 1);
+      var base = name, n = 2;
+      while (used[name]) { name = base + '_' + n; n++; }
+      used[name] = true;
+      var t = p && p.type ? String(p.type) : 'number';
+      if (!paramCheck(t)) t = 'number';
+      out.push({ name: name, type: t });
+    });
+    return out;
+  }
+  function sameParamList(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (String(a[i].name) !== String(b[i].name) || String(a[i].type) !== String(b[i].type)) return false;
+    }
+    return true;
+  }
+  function addDefaultTextBlock(b) {
+    if (!b || TEXT_DEFAULTS[b.type] === undefined) return;
+    setTimeout(function () {
+      try {
+        if (!b || (b.isDisposed && b.isDisposed())) return;
+        var inp = b.getInput('TEXT');
+        if (!inp || !inp.connection) return;
+        if (inp.connection.targetBlock()) return;
+        var txt = Blockly.serialization.blocks.append(
+          { type: 'v_text', fields: { text: TEXT_DEFAULTS[b.type] } }, workspace
+        );
+        if (txt && txt.outputConnection) {
+          inp.connection.connect(txt.outputConnection);
+        }
+      } catch (e) {}
+    }, 0);
+  }
+
+  function getProcDefs() {
+    var out = [];
+    if (!workspace) return out;
+    try {
+      workspace.getTopBlocks(true).forEach(function (b) { if (b.type === 'proc_def') out.push(b); });
+    } catch (e) {}
+    return out;
+  }
+  function findProcById(id) {
+    if (!id) return null;
+    var defs = getProcDefs();
+    for (var i = 0; i < defs.length; i++) {
+      if (defs[i].procId_ === id) return defs[i];
+    }
+    return null;
+  }
+  function getProcOptions() {
+    var opts = [], have = {};
+    getProcDefs().forEach(function (b) {
+      var id = b.procId_ || '';
+      if (!id) return;
+      var name = '';
+      try { name = String(b.getFieldValue('name') || '').trim(); } catch (e) {}
+      if (!name) name = '未命名积木';
+      if (!have[id]) {
+        opts.push([name, id]);
+        have[id] = true;
+      }
+    });
+    if (workspace) {
+      workspace.getAllBlocks(false).forEach(function (b) {
+        if (b.type !== 'proc_call') return;
+        var f = b.getField('proc');
+        var v = f ? f.getValue() : '';
+        if (v && !have[v]) {
+          opts.push(['⚠ 定义丢失：' + v, v]);
+          have[v] = true;
+        }
+      });
+    }
+    if (!opts.length) opts.push(['（还没有定义积木）', '']);
+    return opts;
+  }
+
+  Blockly.Blocks['flow_start'] = {
+    init: function () {
+      this.jsonInit({
+        message0: '当流程开始',
+        colour: START_COLOUR,
+        nextStatement: null,
+        tooltip: '流程从这里开始，步骤接在下面'
+      });
+      this.hat = 'cap';
+    }
+  };
+
+  Blockly.Blocks['proc_def'] = {
+    init: function () {
+      this.procId_ = makeBlockId('p');
+      this.procParams_ = [];
+      this.appendDummyInput('HEAD')
+        .appendField('定义积木')
+        .appendField(new Blockly.FieldTextInput('新积木'), 'name');
+      this.appendDummyInput('SUMMARY')
+        .appendField(new Blockly.FieldLabel('参数：无（全局）'), 'summary');
+      this.appendStatementInput('DO');
+      this.setColour(PROC_COLOUR);
+      this.setPreviousStatement(false);
+      this.setNextStatement(false);
+      this.setTooltip('全局定义积木：所有方案和模块都能调用');
+      this.hat = 'cap';
+    },
+    saveExtraState: function () {
+      return { id: this.procId_, params: this.procParams_ };
+    },
+    loadExtraState: function (state) {
+      if (state && typeof state === 'object') {
+        if (state.id) this.procId_ = String(state.id);
+        if (Array.isArray(state.params)) this.procParams_ = normalizeParams(state.params);
+      }
+      this.refreshProcSummary_();
+    },
+    refreshProcSummary_: function () {
+      var f = this.getField('summary');
+      if (!f) return;
+      var p = normalizeParams(this.procParams_);
+      var body = p.length
+        ? p.map(function (x) { return x.name + '(' + typeLabel(x.type) + ')'; }).join(', ')
+        : '无';
+      f.setValue('参数：' + body + '（全局）');
+    }
+  };
+
+  Blockly.Blocks['proc_call'] = {
+    init: function () {
+      this.paramSig_ = [];
+      this.appendDummyInput('HEAD')
+        .appendField('调用')
+        .appendField(new Blockly.FieldDropdown(getProcOptions), 'proc');
+      this.setColour(PROC_COLOUR);
+      this.setPreviousStatement(true);
+      this.setNextStatement(true);
+      this.setInputsInline(true);
+      this.setTooltip('调用全局定义积木；参数插槽会随定义变化');
+      var field = this.getField('proc');
+      if (field) {
+        field.setValidator((function (blk) {
+          return function (v) {
+            if (blk && !loadingFlow && !procRefreshing) {
+              try { blk.refreshProcShape_(v); } catch (e) {}
+            }
+            return v;
+          };
+        })(this));
+      }
+      try { this.refreshProcShape_(); } catch (e) {}
+    },
+    saveExtraState: function () {
+      return { params: this.paramSig_ || [] };
+    },
+    loadExtraState: function (state) {
+      var params = [];
+      if (state && Array.isArray(state.params)) params = normalizeParams(state.params);
+      this.rebuildProcInputs(params);
+    },
+    rebuildProcInputs: function (params) {
+      var oldBlocks = [];
+      var oldSig = this.paramSig_ || [];
+      for (var i = 0; i < oldSig.length; i++) {
+        var oi = this.getInput('ARG_' + i);
+        if (oi && oi.connection) {
+          var tb = oi.connection.targetBlock();
+          if (tb) {
+            if (!tb.isShadow || !tb.isShadow()) oldBlocks[i] = tb;
+            try { oi.connection.disconnect(); } catch (e) {}
+          }
+        }
+      }
+      for (var j = 0; j < 32; j++) {
+        if (this.getInput('ARG_' + j)) this.removeInput('ARG_' + j);
+      }
+      this.paramSig_ = normalizeParams(params);
+      for (var k = 0; k < this.paramSig_.length; k++) {
+        var p = this.paramSig_[k];
+        var inp = this.appendValueInput('ARG_' + k).setCheck(paramCheck(p.type));
+        inp.appendField((p.name || ('参数' + (k + 1))) + '：');
+        if (oldBlocks[k] && oldBlocks[k].outputConnection) {
+          try { inp.connection.connect(oldBlocks[k].outputConnection); } catch (e) {}
+        }
+      }
+    },
+    refreshProcShape_: function (procId) {
+      var id = '';
+      try { id = (procId !== undefined ? procId : this.getFieldValue('proc')) || ''; } catch (e) {}
+      var def = findProcById(id);
+      var params = def ? normalizeParams(def.procParams_) : (this.paramSig_ || []);
+      if (!sameParamList(params, this.paramSig_)) {
+        this.rebuildProcInputs(params);
+      }
+    }
+  };
+
+  var procRefreshing = false;
+
+  function refreshProcCatalog() {
+    if (!workspace || loadingFlow || procRefreshing) return;
+    procRefreshing = true;
+    try {
+      if (Blockly.Events && Blockly.Events.disable) Blockly.Events.disable();
+      workspace.getAllBlocks(false).forEach(function (cb) {
+        if (cb.type !== 'proc_call') return;
+        var f = cb.getField('proc');
+        if (!f) return;
+        f.generatedOptions = null;
+        var opts = f.getOptions(true);
+        var v = f.getValue();
+        var found = null;
+        for (var i = 0; i < opts.length; i++) {
+          if (opts[i][1] === v) { found = opts[i]; break; }
+        }
+        if (!found && opts.length) {
+          v = opts[0][1];
+          f.setValue(v);
+        } else if (found) {
+          f.selectedOption = found;
+          if (typeof f.forceRerender === 'function') f.forceRerender();
+        }
+        try { cb.refreshProcShape_(); } catch (e) {}
+      });
+    } finally {
+      procRefreshing = false;
+      if (Blockly.Events && Blockly.Events.enable) Blockly.Events.enable();
+    }
+  }
+
+  var procRefreshTimer = null;
+  function scheduleProcRefresh() {
+    if (loadingFlow || procRefreshing) return;
+    if (procRefreshTimer) clearTimeout(procRefreshTimer);
+    procRefreshTimer = setTimeout(function () {
+      procRefreshTimer = null;
+      refreshProcCatalog();
+    }, 80);
+  }
 
   var toolbox = {
     kind: 'categoryToolbox',
     contents: [
+      {
+        kind: 'category', name: '开始', colour: String(START_COLOUR),
+        contents: [
+          { kind: 'block', type: 'flow_start' }
+        ]
+      },
       {
         kind: 'category', name: '动作', colour: String(ACTION),
         contents: [
@@ -376,6 +671,7 @@
           { kind: 'block', type: 'v_coord' },
           { kind: 'block', type: 'v_area' },
           { kind: 'block', type: 'v_color' },
+          { kind: 'block', type: 'v_text' },
           { kind: 'block', type: 'ac_number' },
           { kind: 'block', type: 'ac_round' }
         ]
@@ -402,6 +698,15 @@
           { kind: 'block', type: 'cond_not' },
           { kind: 'block', type: 'cond_true' },
           { kind: 'block', type: 'cond_false' }
+        ]
+      },
+      {
+        kind: 'category', name: '定义', colour: String(PROC_COLOUR),
+        contents: [
+          { kind: 'block', type: 'proc_def' },
+          { kind: 'block', type: 'proc_call' },
+          { kind: 'block', type: 'v_param' },
+          { kind: 'block', type: 'v_text' }
         ]
       }
     ]
@@ -437,7 +742,7 @@
     renderer: 'zelos',
     toolboxPosition: 'start',
     horizontalLayout: false,
-    trashcan: true,
+    trashcan: false,
     sounds: false,
     media: 'media/',
     zoom: { controls: true, wheel: true, startScale: 0.85, maxScale: 1.5, minScale: 0.4 },
@@ -461,7 +766,7 @@
     var fields = {};
     block.inputList.forEach(function (input) {
       input.fieldRow.forEach(function (f) {
-        if (f.name && typeof f.getValue === 'function') {
+        if (f.name && f.name !== 'summary' && typeof f.getValue === 'function') {
           fields[f.name] = String(f.getValue());
         }
       });
@@ -472,6 +777,12 @@
   function blockToFlow(block) {
     var out = { id: block.id, type: block.type, fields: getFields(block) };
     if (block.isEnabled && !block.isEnabled()) out.disabled = true;
+    if (typeof block.saveExtraState === 'function') {
+      try {
+        var extra = block.saveExtraState(true);
+        if (extra !== null && extra !== undefined) out.extra = JSON.stringify(extra);
+      } catch (e) {}
+    }
     var doBlock = block.getInputTargetBlock('DO');
     if (doBlock) out.children = chainToFlow(doBlock);
     var elseBlock = block.getInputTargetBlock('ELSE');
@@ -530,6 +841,9 @@
   function flowToBlocklyBlock(b) {
     var out = { type: b.type, fields: {} };
     if (b.id) out.id = b.id;
+    if (b.extra) {
+      try { out.extraState = JSON.parse(b.extra); } catch (e) {}
+    }
     if (b.fields) {
       for (var k in b.fields) out.fields[k] = String(b.fields[k]);
     }
@@ -629,6 +943,10 @@
     return { type: 'v_color', fields: { color: RULE_HEX[v] || String(v) } };
   }
 
+  function makeText(v) {
+    return { type: 'v_text', fields: { text: String(v === undefined || v === null ? '' : v) } };
+  }
+
   function takeCoord(fields, inputs, name, xKey, yKey) {
     if (!inputs[name] && fields[xKey] !== undefined && fields[yKey] !== undefined) {
       inputs[name] = makeCoord(fields[xKey], fields[yKey]);
@@ -652,6 +970,13 @@
     delete fields[key];
   }
 
+  function takeText(fields, inputs, name, key) {
+    if (!inputs[name] && fields[key] !== undefined) {
+      inputs[name] = makeText(fields[key]);
+    }
+    delete fields[key];
+  }
+
   function migrateBlockFields(type, fields, inputs) {
     switch (type) {
       case 'ac_click':
@@ -669,13 +994,16 @@
         takeColor(fields, inputs, 'COLOR', 'color');
         break;
       case 'ac_wait_ocr':
+        takeText(fields, inputs, 'TEXT', 'text');
         takeArea(fields, inputs, 'AREA', 'area');
         break;
       case 'ac_click_ocr':
+        takeText(fields, inputs, 'TEXT', 'text');
         takeArea(fields, inputs, 'AREA', 'area');
         takeCoord(fields, inputs, 'FALLBACK', 'fx', 'fy');
         break;
       case 'ac_click_ocr_confirmed':
+        takeText(fields, inputs, 'TEXT', 'text');
         takeArea(fields, inputs, 'AREA', 'area');
         takeCoord(fields, inputs, 'POINT', 'x', 'y');
         break;
@@ -694,6 +1022,7 @@
         takeArea(fields, inputs, 'AREA', 'area');
         break;
       case 'ac_click_ocr_or_color':
+        takeText(fields, inputs, 'TEXT', 'text');
         takeArea(fields, inputs, 'OCR_AREA', 'ocr_area');
         takeColor(fields, inputs, 'COLOR', 'rule');
         takeArea(fields, inputs, 'COLOR_AREA', 'color_area');
@@ -701,6 +1030,7 @@
       case 'cond_ocr_exists':
       case 'cond_ocr_wait':
       case 'cond_ocr_wait_any':
+        takeText(fields, inputs, 'TEXT', 'text');
         takeArea(fields, inputs, 'AREA', 'area');
         break;
       case 'cond_color_exists':
@@ -753,6 +1083,7 @@
       migrateBlockFields(b.type, fields, inputs);
       var c = { id: b.id, type: b.type, fields: fields };
       if (b.disabled) c.disabled = true;
+      if (b.extra) c.extra = String(b.extra);
       if (b.children) c.children = sanitizeBlocks(b.children);
       if (b.elseChildren) c.elseChildren = sanitizeBlocks(b.elseChildren);
       if (b.cond && knownBlock(b.cond.type)) c.cond = sanitizeCond(b.cond);
@@ -835,6 +1166,86 @@
     if (el) el.textContent = 'JS 错误: ' + (err && err.message ? err.message : String(err));
   }
 
+  function normalizeFlowList(blocks) {
+    var out = [];
+    var startId = '';
+    (blocks || []).forEach(function (b) {
+      if (!b) return;
+      if (b.type === 'flow_start') {
+        if (!startId && b.id) startId = b.id;
+        (b.children || []).forEach(function (c) {
+          if (c && c.type !== 'flow_start' && c.type !== 'proc_def') out.push(c);
+        });
+        return;
+      }
+      if (b.type === 'proc_def') return;
+      out.push(b);
+    });
+    if (!startId) startId = makeBlockId('start');
+    out.unshift({ id: startId, type: 'flow_start', fields: {} });
+    return out;
+  }
+
+  function flowBlockSpecToProcedure(spec) {
+    var extra = {};
+    if (spec && spec.extra) {
+      try { extra = JSON.parse(spec.extra); } catch (e) {}
+    }
+    return {
+      id: (extra && extra.id) || makeBlockId('p'),
+      name: (spec && spec.fields && spec.fields.name) ? String(spec.fields.name) : '未命名积木',
+      params: normalizeParams(extra && extra.params ? extra.params : []),
+      blocks: (spec && spec.children) ? spec.children : []
+    };
+  }
+
+  function mergeProcedures(globalList, inlineList) {
+    var map = {}, order = [];
+    (globalList || []).concat(inlineList || []).forEach(function (p) {
+      if (!p || !p.id) return;
+      if (!map[p.id]) order.push(p.id);
+      map[p.id] = p;
+    });
+    var out = [];
+    order.forEach(function (id) {
+      var p = map[id];
+      out.push({
+        id: p.id,
+        name: p.name || '未命名积木',
+        params: normalizeParams(p.params || []),
+        blocks: sanitizeBlocks(p.blocks || [])
+      });
+    });
+    return out;
+  }
+
+  function workspaceProcedures() {
+    var list = [];
+    workspace.getTopBlocks(true).forEach(function (b) {
+      if (b.type !== 'proc_def') return;
+      var extra = {};
+      try { extra = b.saveExtraState ? b.saveExtraState(true) : {}; } catch (e) {}
+      var name = '';
+      try { name = String(b.getFieldValue('name') || '').trim(); } catch (e) {}
+      if (!name) name = '未命名积木';
+      var body = b.getInputTargetBlock('DO');
+      list.push({
+        id: (extra && extra.id) || b.procId_ || makeBlockId('p'),
+        name: name,
+        params: normalizeParams(extra && extra.params ? extra.params : b.procParams_),
+        blocks: body ? chainToFlow(body) : []
+      });
+    });
+    // id 不重复
+    var seen = {};
+    list.forEach(function (p) {
+      var base = p.id, n = 2;
+      while (seen[p.id]) { p.id = base + '_' + n; n++; }
+      seen[p.id] = true;
+    });
+    return list;
+  }
+
   function getFlowJsonSafe() {
     try {
       return JSON.stringify(workspaceToFlow());
@@ -844,12 +1255,22 @@
     }
   }
 
+  function getProceduresJsonSafe() {
+    try {
+      return JSON.stringify(workspaceProcedures());
+    } catch (err) {
+      statusError(err);
+      return null;
+    }
+  }
+
   function workspaceToFlow() {
     var result = [];
     workspace.getTopBlocks(true).forEach(function (b) {
+      if (b.type === 'proc_def') return;
       result = result.concat(chainToFlow(b));
     });
-    return result;
+    return normalizeFlowList(result);
   }
 
   function notifyChanged() {
@@ -858,9 +1279,12 @@
       try {
         var json = getFlowJsonSafe();
         if (json === null) return;
-        if (json !== lastSentJson && window.Android && window.Android.onFlowChanged) {
-          lastSentJson = json;
-          window.Android.onFlowChanged(json, document.getElementById('flowName').value);
+        var procs = getProceduresJsonSafe();
+        if (procs === null) return;
+        var key = json + '\n' + procs;
+        if (key !== lastSentJson && window.Android && window.Android.onFlowChanged) {
+          lastSentJson = key;
+          window.Android.onFlowChanged(json, document.getElementById('flowName').value, procs);
         }
       } catch (err) {
         statusError(err);
@@ -879,7 +1303,7 @@
     op: '比较', module: '模块', mode_a: '取值A', mode_b: '取值B',
     area_a: '区域A', area_b: '区域B', x: 'X', y: 'Y', fx: '兜底X', fy: '兜底Y',
     l: '左', t: '上', r: '右', b: '下', color: '颜色',
-    end_x: '终点X', end_y: '终点Y'
+    end_x: '终点X', end_y: '终点Y', name: '参数名', proc: '定义积木'
   };
   var NUM_FIELDS = ['duration', 'ms', 'timeout', 'interval', 'count', 'times', 'tolerance', 'retry_ms', 'value', 'min'];
   var AREA_FIELDS = ['area', 'ocr_area', 'color_area', 'exclude'];
@@ -912,8 +1336,22 @@
     if (bar) bar.style.display = 'none';
     var wrap = document.getElementById('propFields');
     if (wrap) wrap.innerHTML = '';
+    var apply = document.getElementById('btnApply');
+    if (apply) apply.style.display = '';
     readers = [];
     currentBlock = null;
+  }
+
+  function showProcDefPanel(block) {
+    var wrap = document.getElementById('propFields');
+    var apply = document.getElementById('btnApply');
+    if (apply) apply.style.display = 'none';
+    document.getElementById('propTitle').textContent = '定义积木（全局共享）';
+    wrap.appendChild(el('span', 'pw-label', '所有方案和模块都能调用'));
+    var btn = el('button', 'pw-btn', '编辑定义（名称 / 参数）');
+    btn.addEventListener('click', function () { openProcModal(block); });
+    wrap.appendChild(btn);
+    document.getElementById('propbar').style.display = 'flex';
   }
 
   function showPropPanel(block) {
@@ -926,6 +1364,10 @@
     wrap.innerHTML = '';
     readers = [];
     currentBlock = block;
+    var apply = document.getElementById('btnApply');
+    if (apply) apply.style.display = '';
+
+    if (block.type === 'proc_def') { showProcDefPanel(block); return; }
 
     var fields = [];
     block.inputList.forEach(function (inp) {
@@ -1135,7 +1577,8 @@
         var b = this.getSourceBlock ? this.getSourceBlock() : null;
         if (b && b.workspace === workspace) {
           b.select();
-          showPropPanel(b);
+          if (b.type === 'proc_def') openProcModal(b);
+          else showPropPanel(b);
         }
       } catch (err) { statusError(err); }
     };
@@ -1169,21 +1612,6 @@
     var color = toRgbHex(p.color || '#FFFFFF');
     return [
       {
-        label: '点击（带坐标）', type: 'ac_click',
-        fields: function () { return {}; },
-        inputs: function () { return { COORD: makeCoord(x, y) }; }
-      },
-      {
-        label: '长按（带坐标）', type: 'ac_long_press',
-        fields: function () { return { duration: '500' }; },
-        inputs: function () { return { COORD: makeCoord(x, y) }; }
-      },
-      {
-        label: '等待像素颜色', type: 'ac_wait_pixel',
-        fields: function () { return { tolerance: '30', timeout: '30000' }; },
-        inputs: function () { return { COLOR: makeColor(color), COORD: makeCoord(x, y) }; }
-      },
-      {
         label: '只插入：坐标', type: 'v_coord',
         fields: function () { return { x: x, y: y }; }
       },
@@ -1196,27 +1624,7 @@
 
   function regionChoices(r) {
     var l = fmtNum(r.l), t = fmtNum(r.t), rr = fmtNum(r.r), b = fmtNum(r.b);
-    var areaStr = l + ',' + t + ',' + rr + ',' + b;
     return [
-      {
-        label: '点击文字（带区域）', type: 'ac_click_ocr',
-        fields: function () { return { text: '', timeout: '30000', interval: '500', on_missing: 'skip' }; },
-        inputs: function () { return { AREA: makeArea(l, t, rr, b) }; }
-      },
-      {
-        label: '等待文字（带区域）', type: 'ac_wait_ocr',
-        fields: function () { return { text: '', timeout: '30000', interval: '500' }; },
-        inputs: function () { return { AREA: makeArea(l, t, rr, b) }; }
-      },
-      {
-        label: '确认界面（区域）', type: 'ac_ensure_screen',
-        fields: function () { return { desc: '', features: '|' + areaStr, timeout: '30000' }; }
-      },
-      {
-        label: '颜色搜索点击（带区域）', type: 'ac_click_color',
-        fields: function () { return { timeout: '0', interval: '300', min: '', on_missing: 'skip' }; },
-        inputs: function () { return { COLOR: makeColor('#FFFFFF'), AREA: makeArea(l, t, rr, b) }; }
-      },
       {
         label: '只插入：区域坐标', type: 'v_area',
         fields: function () { return { l: l, t: t, r: rr, b: b }; }
@@ -1280,11 +1688,96 @@
     }
   }
 
+  // ===================== 全局定义编辑弹窗 =====================
+
+  var procModalBlock = null;
+  var procModalDraft = { name: '', params: [] };
+
+  function openProcModal(block) {
+    if (!block || block.type !== 'proc_def') return;
+    procModalBlock = block;
+    var params = normalizeParams(block.procParams_ || []);
+    procModalDraft = {
+      name: String(block.getFieldValue('name') || ''),
+      params: params.map(function (p) { return { name: p.name, type: p.type }; })
+    };
+    document.getElementById('procName').value = procModalDraft.name;
+    renderProcModalRows();
+    document.getElementById('procModal').style.display = 'flex';
+  }
+
+  function closeProcModal() {
+    document.getElementById('procModal').style.display = 'none';
+    procModalBlock = null;
+    procModalDraft = { name: '', params: [] };
+  }
+
+  function renderProcModalRows() {
+    var wrap = document.getElementById('procRows');
+    wrap.innerHTML = '';
+    procModalDraft.params.forEach(function (p, idx) {
+      var row = el('div', 'pm-row');
+      row.appendChild(el('span', 'pm-label', '参数 ' + (idx + 1)));
+      var nameInp = document.createElement('input');
+      nameInp.type = 'text';
+      nameInp.className = 'pm-input pm-row-name';
+      nameInp.value = p.name;
+      nameInp.addEventListener('input', function () { procModalDraft.params[idx].name = nameInp.value; });
+      row.appendChild(nameInp);
+      var sel = document.createElement('select');
+      sel.className = 'pm-select';
+      PROC_TYPE_OPTIONS.forEach(function (op) {
+        var o = document.createElement('option');
+        o.value = op[1];
+        o.textContent = op[0];
+        sel.appendChild(o);
+      });
+      sel.value = p.type;
+      sel.addEventListener('change', function () { procModalDraft.params[idx].type = sel.value; });
+      row.appendChild(sel);
+      var del = el('button', 'pm-del', '删除');
+      del.addEventListener('click', function () {
+        procModalDraft.params.splice(idx, 1);
+        renderProcModalRows();
+      });
+      row.appendChild(del);
+      wrap.appendChild(row);
+    });
+  }
+
+  document.getElementById('procAdd').addEventListener('click', function () {
+    procModalDraft.params.push({ name: '参数' + (procModalDraft.params.length + 1), type: 'number' });
+    renderProcModalRows();
+  });
+  document.getElementById('procCancel').addEventListener('click', closeProcModal);
+  document.getElementById('procModal').addEventListener('click', function (e) {
+    if (e.target === this) closeProcModal();
+  });
+  document.getElementById('procOk').addEventListener('click', function () {
+    var block = procModalBlock;
+    var name = document.getElementById('procName').value.trim() || '未命名积木';
+    var params = normalizeParams(procModalDraft.params);
+    closeProcModal();
+    if (!block || (block.isDisposed && block.isDisposed())) return;
+    try {
+      block.procParams_ = params;
+      block.setFieldValue(name, 'name');
+      block.refreshProcSummary_();
+      refreshProcCatalog();
+      dirty = true;
+      notifyChanged();
+    } catch (err) { statusError(err); }
+  });
+
   // ===================== 事件 =====================
 
   workspace.addChangeListener(function (e) {
-    if (loadingFlow) return;
+    if (loadingFlow || procRefreshing) return;
     try {
+      if (e && e.type === 'create' && e.blockId) {
+        var created = workspace.getBlockById(e.blockId);
+        if (created) addDefaultTextBlock(created);
+      }
       if (e && (e.type === 'selected' || e.type === 'click')) {
         if (e.type === 'click') {
           var clicked = e.blockId ? workspace.getBlockById(e.blockId) : null;
@@ -1300,13 +1793,14 @@
       if (currentBlock && currentBlock.isDisposed && currentBlock.isDisposed()) hidePropPanel();
       dirty = true;
       notifyChanged();
+      scheduleProcRefresh();
     } catch (err) {
       statusError(err);
     }
   });
 
   function updateCount() {
-    if (loadingFlow) return;
+    if (loadingFlow || procRefreshing) return;
     var n = workspace.getAllBlocks(false).length;
     document.getElementById('status').textContent = n + ' 块积木';
   }
@@ -1318,39 +1812,119 @@
 
   // ===================== 对外 API =====================
 
+  function layoutProcedureBlocks() {
+    var defs = [];
+    var mainRoot = null;
+    workspace.getTopBlocks(true).forEach(function (b) {
+      if (b.type === 'proc_def') defs.push(b);
+      else if (!mainRoot) mainRoot = b;
+    });
+    if (!defs.length) return;
+    var baseX = 80, baseY = 80, mainW = 600;
+    if (mainRoot) {
+      var pos = mainRoot.getRelativeToSurfaceXY();
+      baseX = pos.x; baseY = pos.y;
+      try {
+        var hw = mainRoot.getHeightWidth();
+        if (hw && hw.width) mainW = hw.width;
+      } catch (e) {}
+    }
+    var x = baseX + Math.max(900, mainW + 200);
+    defs.forEach(function (b, i) {
+      var p = b.getRelativeToSurfaceXY();
+      b.moveBy(x + i * 880 - p.x, baseY - p.y);
+    });
+  }
+
   window.editor = {
-    loadFlow: function (blocksJson, name, testable) {
+    loadFlow: function (blocksJson, name, testable, proceduresJson) {
       var loading = document.getElementById('loading');
       if (loading) loading.style.display = 'flex';
       hidePropPanel();
       try {
-        var blocks = typeof blocksJson === 'string' ? JSON.parse(blocksJson) : blocksJson;
-        blocks = sanitizeBlocks(blocks);
+        var rawBlocks = typeof blocksJson === 'string' ? JSON.parse(blocksJson) : blocksJson;
+        var blocks = sanitizeBlocks(rawBlocks || []);
+        var inlineProcs = [];
+        var flowBlocks = [];
+        blocks.forEach(function (b) {
+          if (b && b.type === 'proc_def') inlineProcs.push(flowBlockSpecToProcedure(b));
+          else flowBlocks.push(b);
+        });
+        var globalProcs = [];
+        if (proceduresJson) {
+          try {
+            var pj = typeof proceduresJson === 'string' ? JSON.parse(proceduresJson) : proceduresJson;
+            if (Array.isArray(pj)) globalProcs = pj;
+          } catch (e) {}
+        }
+        var procs = mergeProcedures(globalProcs, inlineProcs);
+        flowBlocks = normalizeFlowList(flowBlocks);
         currentName = name || '';
-        canTest = !!testable;
+        canTest = true;
         loadingFlow = true;
         Blockly.Events.disable();
         try {
           workspace.clear();
-          Blockly.serialization.workspaces.load(flowToBlockly(blocks), workspace);
+          var stateBlocks = [];
+          procs.forEach(function (p, idx) {
+            var spec = {
+              id: 'pdef_' + p.id,
+              type: 'proc_def',
+              fields: { name: p.name || '未命名积木' },
+              extra: JSON.stringify({ id: p.id, params: p.params || [] }),
+              children: p.blocks || []
+            };
+            var st = flowToBlocklyBlock(spec);
+            st.x = 1600;
+            st.y = 120 + idx * 280;
+            stateBlocks.push(st);
+          });
+          var mainState = chainToBlockly(flowBlocks);
+          mainState.x = 80;
+          mainState.y = 80;
+          stateBlocks.push(mainState);
+          Blockly.serialization.workspaces.load(
+            { blocks: { languageVersion: 0, blocks: stateBlocks } }, workspace
+          );
           workspace.clearUndo();
-          try { workspace.scrollCenter(); } catch (e) {}
+          layoutProcedureBlocks();
+          var root = null;
+          workspace.getTopBlocks(true).forEach(function (b) {
+            if (!root && b.type !== 'proc_def') root = b;
+          });
+          try {
+            if (root && workspace.centerOnBlock) workspace.centerOnBlock(root.id);
+            else workspace.scrollCenter();
+          } catch (e) {}
         } finally {
           Blockly.Events.enable();
           loadingFlow = false;
           dirty = false;
         }
         document.getElementById('flowName').value = currentName;
-        document.getElementById('btnTest').style.display = canTest ? 'inline-block' : 'none';
+        document.getElementById('btnTest').style.display = 'inline-block';
+        workspace.getAllBlocks(false).forEach(addDefaultTextBlock);
         var n = workspace.getAllBlocks(false).length;
         document.getElementById('status').textContent = n + ' 块积木';
+        refreshProcCatalog();
+        lastSentJson = '';
       } catch (err) {
         statusError(err);
       } finally {
         hideLoading();
       }
     },
+    getDirtyState: function () {
+      if (!dirty) return '';
+      try {
+        return JSON.stringify({ blocks: workspaceToFlow(), procedures: workspaceProcedures() });
+      } catch (err) {
+        statusError(err);
+        return '';
+      }
+    },
     getFlowJson: getFlowJsonSafe,
+    getProceduresJson: getProceduresJsonSafe,
     getDirtyJson: function () { return dirty ? (getFlowJsonSafe() || '') : ''; },
     onImageCompareResult: function (json) {
       try {
@@ -1374,33 +1948,31 @@
       return;
     }
     var json = getFlowJsonSafe();
-    if (json === null) return;
+    var procs = getProceduresJsonSafe();
+    if (json === null || procs === null) return;
     if (window.Android && window.Android.onSave) {
-      window.Android.onSave(name, json);
+      window.Android.onSave(name, json, procs);
       dirty = false;
-      lastSentJson = json;
+      lastSentJson = json + '\n' + procs;
     }
   });
 
   document.getElementById('btnTest').addEventListener('click', function () {
     var name = document.getElementById('flowName').value.trim();
-    if (!name) {
-      document.getElementById('status').textContent = '请填写方案名称';
-      return;
-    }
     var json = getFlowJsonSafe();
-    if (json === null) return;
+    var procs = getProceduresJsonSafe();
+    if (json === null || procs === null) return;
     if (window.Android && window.Android.onTestRun) {
-      window.Android.onTestRun(name, json);
-      dirty = false;
-      lastSentJson = json;
+      // 只试跑不保存：dirty/草稿保持原样
+      window.Android.onTestRun(name, json, procs);
     }
   });
 
   document.getElementById('btnClose').addEventListener('click', function () {
     var json = dirty ? (getFlowJsonSafe() || '') : '';
+    var procs = dirty ? (getProceduresJsonSafe() || '') : '';
     if (window.Android && window.Android.onClose) {
-      window.Android.onClose(json, document.getElementById('flowName').value.trim());
+      window.Android.onClose(json, document.getElementById('flowName').value.trim(), procs);
     }
   });
 

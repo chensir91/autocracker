@@ -2281,6 +2281,9 @@ class DailyRoutine(
         isRunning = true
         isPaused = false
         currentState = DailyState.WAIT_START
+        trialProcedures = null
+        proceduresCache = null
+        procFrames.clear()
         
         runnerThread = Thread({
             log("🚀 一键肝舟启动！")
@@ -2348,6 +2351,25 @@ class DailyRoutine(
     }
     
     fun startModule(module: TestModule) {
+        startModuleInternal(module, null, null, module.name)
+    }
+
+    /** 积木工坊模块试跑（v3.69）：用画布里的积木直接跑，不保存 */
+    fun startModuleTrial(
+        module: TestModule,
+        blocks: List<FlowBlock>,
+        label: String,
+        procedures: List<FlowProcedure>?
+    ) {
+        startModuleInternal(module, blocks, procedures, label)
+    }
+
+    private fun startModuleInternal(
+        module: TestModule,
+        trialBlocks: List<FlowBlock>?,
+        trialProcs: List<FlowProcedure>?,
+        label: String
+    ) {
         if (isRunning) return
         
         if (!ScreenshotHelper.isSupported) {
@@ -2359,9 +2381,12 @@ class DailyRoutine(
         cancelled = false
         isRunning = true
         isPaused = false
+        trialProcedures = trialProcs
+        proceduresCache = null
+        procFrames.clear()
         
         runnerThread = Thread({
-            log("🚀 测试模块启动: $module")
+            log(if (trialBlocks != null) "🚀 试跑模块: $label" else "🚀 测试模块启动: $module")
             
             log("📷 预检截图权限...")
             val testBmp = screenshot()
@@ -2382,16 +2407,20 @@ class DailyRoutine(
             }
             
             try {
-                val hasOverride = moduleFlowOverride(module.name) != null ||
+                val overrideBlocks = trialBlocks ?: moduleFlowOverride(module.name)
+                val hasOverride = overrideBlocks != null ||
                     (module == TestModule.FRIEND_VISIT && moduleFlowOverride("CLUE_EXCHANGE") != null)
                 if (hasOverride) {
                     if (module == TestModule.FRIEND_VISIT) {
                         runFlowBlocks(moduleFlowOverride("CLUE_EXCHANGE") ?: FlowDefaults.blocks("CLUE_EXCHANGE"))
                         if (isRunning) {
-                            runFlowBlocks(moduleFlowOverride("FRIEND_VISIT") ?: FlowDefaults.blocks("FRIEND_VISIT"))
+                            runFlowBlocks(
+                                trialBlocks ?: moduleFlowOverride("FRIEND_VISIT")
+                                    ?: FlowDefaults.blocks("FRIEND_VISIT")
+                            )
                         }
                     } else {
-                        runFlowBlocks(moduleFlowOverride(module.name) ?: FlowDefaults.blocks(module.name))
+                        runFlowBlocks(overrideBlocks ?: FlowDefaults.blocks(module.name))
                     }
                     onAction?.invoke(TestAction.ModuleDone(module))
                 } else {
@@ -2416,9 +2445,12 @@ class DailyRoutine(
                 onAction?.invoke(TestAction.Error("运行出错: ${e.message}"))
             } finally {
                 isRunning = false
-                log("🏁 测试模块完成: $module")
+                trialProcedures = null
+                proceduresCache = null
+                procFrames.clear()
+                log("🏁 测试模块完成: $label")
             }
-        }, "TestModule-$module")
+        }, "TestModule-$label")
         
         runnerThread?.start()
     }
@@ -2525,6 +2557,109 @@ class DailyRoutine(
     private var flowAborted = false
     private var flowAbortMessage: String? = null
 
+    // ===== v3.69 全局定义积木 =====
+    private sealed class ProcVal {
+        data class Num(val value: Float) : ProcVal()
+        data class Text(val value: String) : ProcVal()
+        data class Coord(val x: Float, val y: Float) : ProcVal()
+        data class Area(val area: DeviceConfig.PctRect) : ProcVal()
+        data class Color(val value: String) : ProcVal()
+    }
+
+    private val procFrames = ArrayDeque<Map<String, ProcVal>>()
+    /** 试跑时画布上的定义（不保存）；null 时用全局保存的定义 */
+    private var trialProcedures: List<FlowProcedure>? = null
+    private var proceduresCache: List<FlowProcedure>? = null
+
+    private fun currentProcedures(): List<FlowProcedure> {
+        trialProcedures?.let { return it }
+        proceduresCache?.let { return it }
+        val loaded = SettingsManager.getInstance(service).getAllProcedures()
+        proceduresCache = loaded
+        return loaded
+    }
+
+    private fun procedureById(id: String): FlowProcedure? =
+        if (id.isBlank()) null else currentProcedures().firstOrNull { it.id == id }
+
+    private fun procValue(name: String): ProcVal? = procFrames.lastOrNull()?.get(name)
+
+    private fun colorValueFromNode(node: FlowCondition?): String? {
+        if (node == null) return null
+        return when (node.type) {
+            FlowTypes.V_COLOR -> node.str("color").ifBlank { node.str("value") }
+            FlowTypes.V_PARAM -> (procValue(node.str("name")) as? ProcVal.Color)?.value
+            else -> null
+        }
+    }
+
+    private fun textFromNode(node: FlowCondition?): String? {
+        if (node == null) return null
+        return when (node.type) {
+            FlowTypes.V_TEXT -> node.str("text")
+            FlowTypes.V_PARAM -> (procValue(node.str("name")) as? ProcVal.Text)?.value
+            else -> null
+        }
+    }
+
+    private fun blockText(block: FlowBlock, inputName: String = "TEXT", fieldName: String = "text"): String {
+        textFromNode(block.inputs?.get(inputName))?.let { return it }
+        return block.str(fieldName)
+    }
+
+    private fun condText(c: FlowCondition, inputName: String = "TEXT", fieldName: String = "text"): String {
+        textFromNode(c.inputs?.get(inputName))?.let { return it }
+        return c.str(fieldName)
+    }
+
+    private fun procArgValue(type: String, node: FlowCondition?): ProcVal? = when (type) {
+        "number" -> evalNumExpr(node)?.let { ProcVal.Num(it) }
+        "text" -> textFromNode(node)?.let { ProcVal.Text(it) }
+        "coord" -> coordFromNode(node)?.let { ProcVal.Coord(it.first, it.second) }
+        "area" -> areaFromNode(node)?.let { ProcVal.Area(it) }
+        "color" -> colorValueFromNode(node)?.let { ProcVal.Color(it) }
+        else -> null
+    }
+
+    private fun callProcedure(block: FlowBlock) {
+        val id = block.str("proc")
+        val def = procedureById(id)
+        if (def == null) {
+            failStep("未找到定义积木（${id.ifBlank { "空" }}）")
+            return
+        }
+        val frame = HashMap<String, ProcVal>()
+        var missing: String? = null
+        def.params.forEachIndexed { index, p ->
+            val node = block.inputs?.get("ARG_$index")
+            val v = procArgValue(p.type, node)
+            if (v == null) {
+                if (missing == null) missing = p.name.ifBlank { "参数${index + 1}" }
+            } else {
+                frame[p.name.ifBlank { "参数${index + 1}" }] = v
+            }
+        }
+        if (missing != null) {
+            failStep("调用「${def.name}」缺少参数：$missing")
+            return
+        }
+        if (procFrames.size >= 20) {
+            failStep("定义积木调用嵌套太深（>20 层）")
+            return
+        }
+        if (procFrames.isEmpty()) log("🧩 调用定义积木：${def.name}")
+        procFrames.addLast(frame)
+        try {
+            execBlockList(def.blocks)
+        } catch (_: FlowModuleEnd) {
+            // 定义里提前「结束本模块」：只结束这次调用
+        } catch (_: FlowBreak) {
+            // 定义里的「跳出循环」不打断外层流程
+        } finally {
+            procFrames.removeLast()
+        }
+    }
+
     private fun abortFlow(msg: String) {
         if (!flowAborted) {
             flowAborted = true
@@ -2627,14 +2762,23 @@ class DailyRoutine(
     // ===== v3.68 值积木读取（失败时回退旧字段，兼容未迁移的旧流程） =====
 
     private fun coordFromNode(node: FlowCondition?): Pair<Float, Float>? {
-        if (node == null || node.type != FlowTypes.V_COORD) return null
+        if (node == null) return null
+        if (node.type == FlowTypes.V_PARAM) {
+            val v = procValue(node.str("name")) as? ProcVal.Coord ?: return null
+            return v.x to v.y
+        }
+        if (node.type != FlowTypes.V_COORD) return null
         val x = node.str("x").trim().toFloatOrNull() ?: return null
         val y = node.str("y").trim().toFloatOrNull() ?: return null
         return x to y
     }
 
     private fun areaFromNode(node: FlowCondition?): DeviceConfig.PctRect? {
-        if (node == null || node.type != FlowTypes.V_AREA) return null
+        if (node == null) return null
+        if (node.type == FlowTypes.V_PARAM) {
+            return (procValue(node.str("name")) as? ProcVal.Area)?.area
+        }
+        if (node.type != FlowTypes.V_AREA) return null
         val l = node.str("l").trim().toFloatOrNull() ?: return null
         val t = node.str("t").trim().toFloatOrNull() ?: return null
         val r = node.str("r").trim().toFloatOrNull() ?: return null
@@ -2664,7 +2808,12 @@ class DailyRoutine(
     }
 
     private fun colorFromNode(node: FlowCondition?, tolerance: Int = 30): DeviceConfig.ColorRule? {
-        if (node == null || node.type != FlowTypes.V_COLOR) return null
+        if (node == null) return null
+        if (node.type == FlowTypes.V_PARAM) {
+            val v = (procValue(node.str("name")) as? ProcVal.Color)?.value ?: return null
+            return colorRuleFromValue(v, tolerance)
+        }
+        if (node.type != FlowTypes.V_COLOR) return null
         val v = node.str("color").ifBlank { node.str("value") }
         return colorRuleFromValue(v, tolerance)
     }
@@ -2712,11 +2861,11 @@ class DailyRoutine(
         return when (c.type) {
             FlowConds.OCR_EXISTS -> {
                 val area = condArea(c, "AREA", "area") ?: return false
-                checkOcrText(c.str("text"), area) != null
+                checkOcrText(condText(c), area) != null
             }
             FlowConds.OCR_WAIT -> {
                 val area = condArea(c, "AREA", "area") ?: return false
-                waitForOcrText(c.str("text"), area, c.long("timeout", 30000), c.long("interval", 500)) != null
+                waitForOcrText(condText(c), area, c.long("timeout", 30000), c.long("interval", 500)) != null
             }
             FlowConds.COLOR_EXISTS -> {
                 val rule = condColor(c, "COLOR", "rule") ?: return false
@@ -2753,7 +2902,7 @@ class DailyRoutine(
             }
             FlowConds.OCR_WAIT_ANY -> {
                 val area = condArea(c, "AREA", "area") ?: return false
-                val texts = c.str("text").split("|").map { it.trim() }.filter { it.isNotEmpty() }
+                val texts = condText(c).split("|").map { it.trim() }.filter { it.isNotEmpty() }
                 texts.isNotEmpty() && waitTextAnyInArea(texts, area, c.long("timeout", 3000), c.long("interval", 300))
             }
             FlowConds.COLOR_DENSE -> {
@@ -2823,6 +2972,7 @@ class DailyRoutine(
     private fun evalNumExpr(node: FlowCondition?): Float? = when (node?.type) {
         FlowTypes.NUMBER -> node.str("value").trim().toFloatOrNull()
         FlowTypes.ROUND -> flowRounds.lastOrNull()?.toFloat()
+        FlowTypes.V_PARAM -> (procValue(node.str("name")) as? ProcVal.Num)?.value
         else -> null
     }
 
@@ -2897,6 +3047,11 @@ class DailyRoutine(
 
     private fun execBlock(block: FlowBlock) {
         when (block.type) {
+            // v3.69：开始积木只是标记；后续步骤在后面的链上正常执行
+            FlowTypes.FLOW_START -> {}
+            // 定义积木只存在于编辑器画布，正常流程里不应出现
+            FlowTypes.PROC_DEF -> {}
+            FlowTypes.PROC_CALL -> callProcedure(block)
             FlowTypes.CLICK -> {
                 val c = blockCoord(block, "COORD", "x", "y")
                 if (c != null) click(DeviceConfig.PctCoord(c.first, c.second)) else log("⏭ 点击缺少坐标，跳过")
@@ -2963,14 +3118,16 @@ class DailyRoutine(
             FlowTypes.LOG -> log(block.str("text"))
             FlowTypes.WAIT_OCR -> {
                 val area = blockArea(block, "AREA", "area")
+                val text = blockText(block)
                 if (area != null) {
-                    waitForOcrText(block.str("text"), area,
+                    waitForOcrText(text, area,
                         block.long("timeout", 30000), block.long("interval", 500))
                 } else log("⏭ 等待文字缺少区域，跳过")
             }
             FlowTypes.CLICK_OCR -> {
                 val area = blockArea(block, "AREA", "area")
-                val pos = if (area != null) waitForOcrText(block.str("text"), area,
+                val text = blockText(block)
+                val pos = if (area != null) waitForOcrText(text, area,
                     block.long("timeout", 30000), block.long("interval", 500)) else null
                 if (pos != null) {
                     delay(200)
@@ -2981,16 +3138,17 @@ class DailyRoutine(
                             val fb = blockCoord(block, "FALLBACK", "fx", "fy")
                             if (fb != null) click(DeviceConfig.PctCoord(fb.first, fb.second))
                         }
-                        "error" -> failStep("未识别到文字「${block.str("text")}」")
-                        else -> log("⏭ 未找到文字「${block.str("text")}」，跳过")
+                        "error" -> failStep("未识别到文字「$text」")
+                        else -> log("⏭ 未找到文字「$text」，跳过")
                     }
                 }
             }
             FlowTypes.CLICK_OCR_CONFIRMED -> {
                 val area = blockArea(block, "AREA", "area")
                 val pt = blockCoord(block, "POINT", "x", "y")
+                val text = blockText(block)
                 if (area != null && pt != null) {
-                    clickOcrConfirmed(block.str("text"), area,
+                    clickOcrConfirmed(text, area,
                         DeviceConfig.PctCoord(pt.first, pt.second), block.long("timeout", 5000))
                 } else log("⏭ 确认文字缺少区域或兜底坐标，跳过")
             }
@@ -3025,7 +3183,8 @@ class DailyRoutine(
             }
             FlowTypes.CLICK_OCR_OR_COLOR -> {
                 val ocrArea = blockArea(block, "OCR_AREA", "ocr_area")
-                var pos = if (ocrArea != null) waitForOcrText(block.str("text"), ocrArea,
+                val text = blockText(block)
+                var pos = if (ocrArea != null) waitForOcrText(text, ocrArea,
                     block.long("timeout", 10000), 1000) else null
                 if (pos == null) {
                     val rule = blockColor(block, "COLOR", "rule")
@@ -3046,8 +3205,8 @@ class DailyRoutine(
                 } else {
                     when (block.str("on_missing", "skip")) {
                         "break" -> throw FlowBreak()
-                        "error" -> failStep("未找到文字「${block.str("text")}」或颜色")
-                        else -> log("⏭ 未找到「${block.str("text")}」，跳过")
+                        "error" -> failStep("未找到文字「$text」或颜色")
+                        else -> log("⏭ 未找到「$text」，跳过")
                     }
                 }
             }
@@ -3740,8 +3899,8 @@ class DailyRoutine(
         return true
     }
 
-    /** 从积木工坊启动一条自定义方案（试跑） */
-    fun startFlow(blocks: List<FlowBlock>, label: String) {
+    /** 从积木工坊启动一条自定义方案（试跑）；procedures 非空表示用画布上的定义，不保存 */
+    fun startFlow(blocks: List<FlowBlock>, label: String, procedures: List<FlowProcedure>? = null) {
         if (isRunning) return
         if (!ScreenshotHelper.isSupported) {
             onError?.invoke("当前系统版本不支持截图（需Android 11+）")
@@ -3751,6 +3910,9 @@ class DailyRoutine(
         cancelled = false
         isRunning = true
         isPaused = false
+        trialProcedures = procedures
+        proceduresCache = null
+        procFrames.clear()
         runnerThread = Thread({
             log("🚀 积木流程启动: $label")
             log("📷 预检截图权限...")

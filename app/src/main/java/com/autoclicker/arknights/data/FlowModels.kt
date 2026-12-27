@@ -22,7 +22,9 @@ data class FlowBlock(
     val elseChildren: List<FlowBlock> = emptyList(),
     val disabled: Boolean = false,
     /** 命名输入端口（v3.68 起：坐标/区域/颜色值等），值为值积木的表达式树 */
-    val inputs: Map<String, FlowCondition>? = null
+    val inputs: Map<String, FlowCondition>? = null,
+    /** Blockly 扩展状态（v3.69：定义积木/调用积木的参数签名等），存 JSON 字符串 */
+    val extra: String? = null
 )
 
 /** 条件表达式（用于 ac_if / ac_while 和条件积木） */
@@ -52,6 +54,27 @@ data class ModuleFlow(
     val module: String,
     val blocks: List<FlowBlock> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis()
+)
+
+/** 自定义积木的参数（v3.69）：type = number/text/coord/area/color */
+data class FlowParam(
+    val name: String = "",
+    val type: String = "number"
+)
+
+/** 全局「定义积木」（v3.69）：所有方案和模块共享 */
+data class FlowProcedure(
+    val id: String = "",
+    val name: String = "",
+    val params: List<FlowParam> = emptyList(),
+    val blocks: List<FlowBlock> = emptyList(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+/** 编辑器草稿/试跑回传：流程 + 画布上的全局定义（v3.69） */
+data class FlowDraft(
+    val blocks: List<FlowBlock> = emptyList(),
+    val procedures: List<FlowProcedure> = emptyList()
 )
 
 /** 积木 type 常量，前后端共用同一套字符串 */
@@ -97,6 +120,13 @@ object FlowTypes {
     const val V_COORD = "v_coord"
     const val V_AREA = "v_area"
     const val V_COLOR = "v_color"
+
+    // ---- 开始 / 自定义积木（v3.69）----
+    const val FLOW_START = "flow_start"
+    const val PROC_DEF = "proc_def"
+    const val PROC_CALL = "proc_call"
+    const val V_PARAM = "v_param"
+    const val V_TEXT = "v_text"
 }
 
 /** 条件 type 常量 */
@@ -168,21 +198,34 @@ fun FlowCondition.float(key: String, def: Float = 0f): Float = fields[key]?.trim
 fun FlowCondition.bool(key: String, def: Boolean = false): Boolean =
     fields[key]?.trim()?.lowercase()?.let { it == "true" || it == "1" || it == "是" } ?: def
 
+/** 去掉「当流程开始」标记（v3.69）；开始积木只是标记，不参与老引擎转换 */
+fun List<FlowBlock>.withoutStartMarkers(): List<FlowBlock> = flatMap { b ->
+    when (b.type) {
+        FlowTypes.FLOW_START -> b.children.withoutStartMarkers()
+        else -> listOf(b)
+    }
+}
+
 /**
  * 只包含旧版基础动作的流程：可以直接交给老的 ClickEngine 跑，
  * 从而保留随机偏移、微停顿、循环次数等原有行为。
  */
 fun List<FlowBlock>.isBasicActionFlow(): Boolean {
-    if (isEmpty()) return false
-    return all { b ->
+    val flat = withoutStartMarkers()
+    if (flat.isEmpty()) return false
+    var hasAction = false
+    return flat.all { b ->
         if (b.disabled) return@all true
         when (b.type) {
             // 只包含老 ClickEngine 真正会执行的动作，才能安全走老引擎
             FlowTypes.CLICK, FlowTypes.LONG_PRESS, FlowTypes.WAIT,
-            FlowTypes.SWIPE, FlowTypes.DRAG -> true
+            FlowTypes.SWIPE, FlowTypes.DRAG -> {
+                hasAction = true
+                true
+            }
             else -> false
         }
-    }
+    } && hasAction
 }
 
 /** 把条件里的 OR 拆出来也简单封装一下 */

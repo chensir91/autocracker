@@ -94,7 +94,7 @@ object FlowLegacy {
     fun blocksToPoints(blocks: List<FlowBlock>, screenWidth: Int, screenHeight: Int): List<ClickPoint> {
         val result = mutableListOf<ClickPoint>()
         var order = 0
-        for (b in blocks) {
+        for (b in blocks.withoutStartMarkers()) {
             if (b.disabled) continue
             val from = coordOf(b, "FROM", "x", "y")
             val to = coordOf(b, "TO", "end_x", "end_y")
