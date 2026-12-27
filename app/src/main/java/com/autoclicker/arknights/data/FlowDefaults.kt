@@ -23,7 +23,32 @@ object FlowDefaults {
         args: List<FlowCondition> = emptyList()
     ): FlowCondition = FlowCondition(type = type, fields = fields.toMap(), args = args)
 
-    private fun click(x: String, y: String) = f(FlowTypes.CLICK, "x" to x, "y" to y)
+    /** 积木（可能带值积木输入端口） */
+    private fun block(
+        type: String,
+        fields: Map<String, String> = emptyMap(),
+        inputs: Map<String, FlowCondition> = emptyMap()
+    ): FlowBlock = FlowBlock(type = type, fields = fields, inputs = inputs.ifEmpty { null })
+
+    // ---- 值积木 ----
+    private fun coordVal(x: String, y: String): FlowCondition =
+        FlowCondition(type = FlowTypes.V_COORD, fields = mapOf("x" to x, "y" to y))
+
+    private fun areaVal(area: String): FlowCondition {
+        val p = area.split(",").map { it.trim() }
+        fun g(i: Int, def: String) = p.getOrNull(i)?.takeIf { it.isNotBlank() } ?: def
+        return FlowCondition(
+            type = FlowTypes.V_AREA,
+            fields = mapOf("l" to g(0, "0"), "t" to g(1, "0"), "r" to g(2, "100"), "b" to g(3, "100"))
+        )
+    }
+
+    /** 颜色规则名 → 颜色值积木（存代表色 #RRGGBB） */
+    private fun colorVal(rule: String): FlowCondition =
+        FlowCondition(type = FlowTypes.V_COLOR, fields = mapOf("color" to ColorValues.hexOf(rule)))
+
+    private fun click(x: String, y: String) =
+        block(FlowTypes.CLICK, inputs = mapOf("COORD" to coordVal(x, y)))
 
     private fun wait(ms: Long) = f(FlowTypes.WAIT, "ms" to ms.toString())
 
@@ -45,55 +70,107 @@ object FlowDefaults {
     private fun clickOcr(
         text: String, area: String, timeout: Long = 30000, interval: Long = 500,
         missing: String = "skip", fx: String = "", fy: String = ""
-    ) = f(
-        FlowTypes.CLICK_OCR,
-        "text" to text, "area" to area, "timeout" to timeout.toString(),
-        "interval" to interval.toString(), "on_missing" to missing,
-        "fx" to fx, "fy" to fy
-    )
+    ): FlowBlock {
+        val inputs = mutableMapOf("AREA" to areaVal(area))
+        if (fx.isNotBlank() && fy.isNotBlank()) inputs["FALLBACK"] = coordVal(fx, fy)
+        return block(
+            FlowTypes.CLICK_OCR,
+            mapOf(
+                "text" to text, "timeout" to timeout.toString(),
+                "interval" to interval.toString(), "on_missing" to missing
+            ),
+            inputs
+        )
+    }
 
     private fun clickColor(
         rule: String, area: String, timeout: Long = 0, interval: Long = 300,
         min: String = "", exclude: String = "", missing: String = "skip",
         fx: String = "", fy: String = ""
-    ) = f(
-        FlowTypes.CLICK_COLOR,
-        "rule" to rule, "area" to area, "timeout" to timeout.toString(),
-        "interval" to interval.toString(), "min" to min, "exclude" to exclude,
-        "on_missing" to missing, "fx" to fx, "fy" to fy
-    )
+    ): FlowBlock {
+        val inputs = mutableMapOf(
+            "COLOR" to colorVal(rule),
+            "AREA" to areaVal(area)
+        )
+        if (exclude.isNotBlank()) inputs["EXCLUDE"] = areaVal(exclude)
+        if (fx.isNotBlank() && fy.isNotBlank()) inputs["FALLBACK"] = coordVal(fx, fy)
+        return block(
+            FlowTypes.CLICK_COLOR,
+            mapOf(
+                "timeout" to timeout.toString(), "interval" to interval.toString(),
+                "min" to min, "on_missing" to missing
+            ),
+            inputs
+        )
+    }
 
     private fun clickOcrConfirmed(text: String, area: String, x: String, y: String, timeout: Long = 5000) =
-        f(
+        block(
             FlowTypes.CLICK_OCR_CONFIRMED,
-            "text" to text, "area" to area, "x" to x, "y" to y, "timeout" to timeout.toString()
+            mapOf("text" to text, "timeout" to timeout.toString()),
+            mapOf("AREA" to areaVal(area), "POINT" to coordVal(x, y))
         )
 
     private fun ensureScreen(desc: String, features: String, timeout: Long = 30000) =
         f(FlowTypes.ENSURE_SCREEN, "desc" to desc, "features" to features, "timeout" to timeout.toString())
 
     private fun cOcrExists(text: String, area: String) =
-        c(FlowConds.OCR_EXISTS, "text" to text, "area" to area)
+        FlowCondition(
+            type = FlowConds.OCR_EXISTS,
+            fields = mapOf("text" to text),
+            inputs = mapOf("AREA" to areaVal(area))
+        )
 
     private fun cOcrWait(text: String, area: String, timeout: Long = 30000, interval: Long = 500) =
-        c(FlowConds.OCR_WAIT, "text" to text, "area" to area,
-            "timeout" to timeout.toString(), "interval" to interval.toString())
+        FlowCondition(
+            type = FlowConds.OCR_WAIT,
+            fields = mapOf("text" to text, "timeout" to timeout.toString(), "interval" to interval.toString()),
+            inputs = mapOf("AREA" to areaVal(area))
+        )
 
     private fun cOcrWaitAny(texts: String, area: String, timeout: Long = 3000, interval: Long = 300) =
-        c(FlowConds.OCR_WAIT_ANY, "text" to texts, "area" to area,
-            "timeout" to timeout.toString(), "interval" to interval.toString())
+        FlowCondition(
+            type = FlowConds.OCR_WAIT_ANY,
+            fields = mapOf("text" to texts, "timeout" to timeout.toString(), "interval" to interval.toString()),
+            inputs = mapOf("AREA" to areaVal(area))
+        )
 
     private fun cColorExists(rule: String, area: String) =
-        c(FlowConds.COLOR_EXISTS, "rule" to rule, "area" to area)
+        FlowCondition(
+            type = FlowConds.COLOR_EXISTS,
+            inputs = mapOf("COLOR" to colorVal(rule), "AREA" to areaVal(area))
+        )
 
     private fun cColorRatio(rule: String, area: String, min: String) =
-        c(FlowConds.COLOR_RATIO, "rule" to rule, "area" to area, "min" to min)
+        FlowCondition(
+            type = FlowConds.COLOR_RATIO,
+            fields = mapOf("min" to min),
+            inputs = mapOf("COLOR" to colorVal(rule), "AREA" to areaVal(area))
+        )
 
-    private fun cColorDense(rule: String, areas: String, min: String = "0.08", exclude: String = "") =
-        c(FlowConds.COLOR_DENSE, "rule" to rule, "areas" to areas, "min" to min, "exclude" to exclude)
+    private fun cColorDense(rule: String, area: String, min: String = "0.08", exclude: String = ""): FlowCondition {
+        val inputs = mutableMapOf(
+            "COLOR" to colorVal(rule),
+            "AREA" to areaVal(area)
+        )
+        if (exclude.isNotBlank()) inputs["EXCLUDE"] = areaVal(exclude)
+        return FlowCondition(
+            type = FlowConds.COLOR_DENSE,
+            fields = mapOf("min" to min),
+            inputs = inputs
+        )
+    }
+
+    /** 多个区域任意一个出现密集颜色（等价于区域的 或） */
+    private fun cColorDenseAny(rule: String, areas: List<String>, min: String = "0.08", exclude: String = "") =
+        areas.map { cColorDense(rule, it, min, exclude) }.reduce { acc, item -> cOr(acc, item) }
 
     private fun cBrightness(area: String, op: String, value: String) =
-        c(FlowConds.BRIGHTNESS, "area" to area, "op" to op, "value" to value)
+        FlowCondition(
+            type = FlowConds.BRIGHTNESS,
+            fields = mapOf("op" to op, "value" to value),
+            inputs = mapOf("AREA" to areaVal(area))
+        )
 
     private fun cMainScreen() = c(FlowConds.MAIN_SCREEN)
 
@@ -118,10 +195,10 @@ object FlowDefaults {
 
     /** OCR 数字比较：区域 A（modeA: first 第一个数字 / card 卡片价）op 区域 B（modeB） */
     private fun cOcrNumCmp(areaA: String, modeA: String, op: String, areaB: String, modeB: String) =
-        c(
-            FlowConds.OCR_NUM_CMP,
-            "area_a" to areaA, "mode_a" to modeA, "op" to op,
-            "area_b" to areaB, "mode_b" to modeB
+        FlowCondition(
+            type = FlowConds.OCR_NUM_CMP,
+            fields = mapOf("mode_a" to modeA, "op" to op, "mode_b" to modeB),
+            inputs = mapOf("AREA_A" to areaVal(areaA), "AREA_B" to areaVal(areaB))
         )
 
     // ==================== 公共片段 ====================
@@ -163,7 +240,7 @@ object FlowDefaults {
             )
         ),
         ifBlock(
-            cColorDense("弹窗X灰圆", "83.5,6,88.5,13;92,9.5,97,16;89,1,95,6", "0.08", "72,1,98,10"),
+            cColorDenseAny("弹窗X灰圆", listOf("83.5,6,88.5,13", "92,9.5,97,16", "89,1,95,6"), "0.08", "72,1,98,10"),
             then = listOf(
                 // 找到 X：逐个点，点之前都先确认是不是已回主界面（v3.60 逻辑）
                 ifBlock(cMainScreen(), then = enterBaseBlocks() + endModule()),
@@ -377,11 +454,17 @@ object FlowDefaults {
     // ==================== ⑥ 好友访问 ====================
 
     private fun clickVisitNext(timeout: Long, retryMs: String, missing: String): FlowBlock =
-        f(
+        block(
             FlowTypes.CLICK_OCR_OR_COLOR,
-            "text" to "访问下位", "ocr_area" to "75,74,100,96",
-            "timeout" to timeout.toString(), "rule" to "访问下位橙",
-            "color_area" to "85,88,97,97", "retry_ms" to retryMs, "on_missing" to missing
+            mapOf(
+                "text" to "访问下位", "timeout" to timeout.toString(),
+                "retry_ms" to retryMs, "on_missing" to missing
+            ),
+            mapOf(
+                "OCR_AREA" to areaVal("75,74,100,96"),
+                "COLOR" to colorVal("访问下位橙"),
+                "COLOR_AREA" to areaVal("85,88,97,97")
+            )
         )
 
     private fun friendVisit(): List<FlowBlock> = listOf(
@@ -394,8 +477,11 @@ object FlowDefaults {
             )
         ),
         wait(5000),
-        f(FlowTypes.WAIT_OCR, "text" to "访问下位", "area" to "75,74,100,96",
-            "timeout" to "15000", "interval" to "1000"),
+        block(
+            FlowTypes.WAIT_OCR,
+            mapOf("text" to "访问下位", "timeout" to "15000", "interval" to "1000"),
+            mapOf("AREA" to areaVal("75,74,100,96"))
+        ),
         clickOcr("首页", "8,0,34,12", 300, 300, "fallback", "18.9", "4.3"),
         wait(1500),
         clickOcrConfirmed("公开招募", "60,20,75,46", "69.2", "36", 30000),

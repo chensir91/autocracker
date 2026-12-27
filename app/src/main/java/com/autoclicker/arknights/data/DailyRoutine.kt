@@ -2624,6 +2624,78 @@ class DailyRoutine(
         else -> null
     }
 
+    // ===== v3.68 值积木读取（失败时回退旧字段，兼容未迁移的旧流程） =====
+
+    private fun coordFromNode(node: FlowCondition?): Pair<Float, Float>? {
+        if (node == null || node.type != FlowTypes.V_COORD) return null
+        val x = node.str("x").trim().toFloatOrNull() ?: return null
+        val y = node.str("y").trim().toFloatOrNull() ?: return null
+        return x to y
+    }
+
+    private fun areaFromNode(node: FlowCondition?): DeviceConfig.PctRect? {
+        if (node == null || node.type != FlowTypes.V_AREA) return null
+        val l = node.str("l").trim().toFloatOrNull() ?: return null
+        val t = node.str("t").trim().toFloatOrNull() ?: return null
+        val r = node.str("r").trim().toFloatOrNull() ?: return null
+        val b = node.str("b").trim().toFloatOrNull() ?: return null
+        return DeviceConfig.PctRect(l, t, r, b)
+    }
+
+    /** 颜色值 → 规则：名字 / #RRGGBB；命中代表色时还原成原规则（保留范围判断），否则固定色 ± 容差 */
+    private fun colorRuleFromValue(value: String, tolerance: Int = 30): DeviceConfig.ColorRule? {
+        val raw = value.trim()
+        if (raw.isEmpty()) return null
+        colorRuleOf(raw)?.let { return it }
+        val ruleName = ColorValues.ruleOfHex(raw)
+        if (ruleName != null) colorRuleOf(ruleName)?.let { return it }
+        val hex = ColorValues.normalizeHex(raw) ?: return null
+        val rgb = hex.substring(1).toLong(16).toInt()
+        val r = (rgb shr 16) and 0xFF
+        val g = (rgb shr 8) and 0xFF
+        val b = rgb and 0xFF
+        val tol = tolerance.coerceIn(0, 255)
+        return DeviceConfig.ColorRule(
+            "颜色 $hex",
+            { kotlin.math.abs(it - r) <= tol },
+            { kotlin.math.abs(it - g) <= tol },
+            { kotlin.math.abs(it - b) <= tol }
+        )
+    }
+
+    private fun colorFromNode(node: FlowCondition?, tolerance: Int = 30): DeviceConfig.ColorRule? {
+        if (node == null || node.type != FlowTypes.V_COLOR) return null
+        val v = node.str("color").ifBlank { node.str("value") }
+        return colorRuleFromValue(v, tolerance)
+    }
+
+    private fun blockCoord(block: FlowBlock, inputName: String, fxKey: String, fyKey: String): Pair<Float, Float>? {
+        coordFromNode(block.inputs?.get(inputName))?.let { return it }
+        val x = block.str(fxKey).trim().toFloatOrNull() ?: return null
+        val y = block.str(fyKey).trim().toFloatOrNull() ?: return null
+        return x to y
+    }
+
+    private fun blockArea(block: FlowBlock, inputName: String, fieldName: String): DeviceConfig.PctRect? {
+        areaFromNode(block.inputs?.get(inputName))?.let { return it }
+        return areaOf(block.str(fieldName))
+    }
+
+    private fun blockColor(block: FlowBlock, inputName: String, fieldName: String, tolerance: Int = 30): DeviceConfig.ColorRule? {
+        colorFromNode(block.inputs?.get(inputName), tolerance)?.let { return it }
+        return colorRuleFromValue(block.str(fieldName), tolerance)
+    }
+
+    private fun condArea(c: FlowCondition, inputName: String, fieldName: String): DeviceConfig.PctRect? {
+        areaFromNode(c.inputs?.get(inputName))?.let { return it }
+        return areaOf(c.str(fieldName))
+    }
+
+    private fun condColor(c: FlowCondition, inputName: String, fieldName: String, tolerance: Int = 30): DeviceConfig.ColorRule? {
+        colorFromNode(c.inputs?.get(inputName), tolerance)?.let { return it }
+        return colorRuleFromValue(c.str(fieldName), tolerance)
+    }
+
     private fun parseFeatures(s: String): Array<Pair<String, DeviceConfig.PctRect>> {
         val list = mutableListOf<Pair<String, DeviceConfig.PctRect>>()
         for (item in s.split(";")) {
@@ -2639,30 +2711,29 @@ class DailyRoutine(
     private fun evalCondition(c: FlowCondition): Boolean {
         return when (c.type) {
             FlowConds.OCR_EXISTS -> {
-                val area = areaOf(c.str("area"))
+                val area = condArea(c, "AREA", "area") ?: return false
                 checkOcrText(c.str("text"), area) != null
             }
             FlowConds.OCR_WAIT -> {
-                val area = areaOf(c.str("area"))
+                val area = condArea(c, "AREA", "area") ?: return false
                 waitForOcrText(c.str("text"), area, c.long("timeout", 30000), c.long("interval", 500)) != null
             }
             FlowConds.COLOR_EXISTS -> {
-                val rule = colorRuleOf(c.str("rule"))
-                val area = areaOf(c.str("area"))
-                rule != null && area != null && checkColorInArea(area, rule) != null
+                val rule = condColor(c, "COLOR", "rule") ?: return false
+                val area = condArea(c, "AREA", "area") ?: return false
+                checkColorInArea(area, rule) != null
             }
             FlowConds.COLOR_WAIT -> {
-                val rule = colorRuleOf(c.str("rule"))
-                val area = areaOf(c.str("area"))
-                rule != null && area != null &&
-                    waitForColorInArea(area, rule, c.long("timeout", 30000), c.long("interval", 500)) != null
+                val rule = condColor(c, "COLOR", "rule") ?: return false
+                val area = condArea(c, "AREA", "area") ?: return false
+                waitForColorInArea(area, rule, c.long("timeout", 30000), c.long("interval", 500)) != null
             }
             FlowConds.COLOR_RATIO -> {
-                val rule = colorRuleOf(c.str("rule"))
-                val area = areaOf(c.str("area"))
+                val rule = condColor(c, "COLOR", "rule")
+                val area = condArea(c, "AREA", "area")
                 if (rule != null && area != null) {
                     val min = c.float("min", 0.2f)
-                    if (c.str("rule") == "NEW红") {
+                    if (rule.name == "NEW红") {
                         // 原创 NEW 标判定：深红且 R 明显大于 G
                         colorRatioInArea(area) { r, g, b ->
                             r in 80..180 && g < 60 && b < 90 && r > g + 50
@@ -2673,7 +2744,7 @@ class DailyRoutine(
                 } else false
             }
             FlowConds.BRIGHTNESS -> {
-                val area = areaOf(c.str("area"))
+                val area = condArea(c, "AREA", "area")
                 if (area == null) false else {
                     val v = averageBrightnessInArea(area)
                     val target = c.int("value", 170)
@@ -2681,22 +2752,28 @@ class DailyRoutine(
                 }
             }
             FlowConds.OCR_WAIT_ANY -> {
-                val area = areaOf(c.str("area")) ?: return false
+                val area = condArea(c, "AREA", "area") ?: return false
                 val texts = c.str("text").split("|").map { it.trim() }.filter { it.isNotEmpty() }
                 texts.isNotEmpty() && waitTextAnyInArea(texts, area, c.long("timeout", 3000), c.long("interval", 300))
             }
             FlowConds.COLOR_DENSE -> {
-                val rule = colorRuleOf(c.str("rule")) ?: return false
+                val rule = condColor(c, "COLOR", "rule") ?: return false
                 val min = c.float("min", 0.08f)
-                val exclude = areaOf(c.str("exclude"))
+                val exclude = condArea(c, "EXCLUDE", "exclude")
+                val area = condArea(c, "AREA", "area")
                 var found = false
                 val bmp = screenshot()
                 if (bmp != null) {
-                    for (item in c.str("areas").split(";")) {
-                        val a = areaOf(item.trim()) ?: continue
-                        if (searchColorDense(bmp, a, rule, min, excludeArea = exclude) != null) {
-                            found = true
-                            break
+                    if (area != null) {
+                        found = searchColorDense(bmp, area, rule, min, excludeArea = exclude) != null
+                    } else {
+                        // 兼容旧流程的多个区域字段
+                        for (item in c.str("areas").split(";")) {
+                            val a = areaOf(item.trim()) ?: continue
+                            if (searchColorDense(bmp, a, rule, min, excludeArea = exclude) != null) {
+                                found = true
+                                break
+                            }
                         }
                     }
                     bmp.recycle()
@@ -2719,8 +2796,8 @@ class DailyRoutine(
                 }
             }
             FlowConds.OCR_NUM_CMP -> {
-                val aa = areaOf(c.str("area_a")) ?: return false
-                val ab = areaOf(c.str("area_b")) ?: return false
+                val aa = condArea(c, "AREA_A", "area_a") ?: return false
+                val ab = condArea(c, "AREA_B", "area_b") ?: return false
                 val na = ocrNumberInArea(aa, c.str("mode_a", "first")) ?: return false
                 val nb = ocrNumberInArea(ab, c.str("mode_b", "first")) ?: return false
                 when (c.str("op", "gt")) {
@@ -2820,54 +2897,64 @@ class DailyRoutine(
 
     private fun execBlock(block: FlowBlock) {
         when (block.type) {
-            FlowTypes.CLICK -> click(DeviceConfig.PctCoord(block.float("x"), block.float("y")))
+            FlowTypes.CLICK -> {
+                val c = blockCoord(block, "COORD", "x", "y")
+                if (c != null) click(DeviceConfig.PctCoord(c.first, c.second)) else log("⏭ 点击缺少坐标，跳过")
+            }
             FlowTypes.LONG_PRESS -> {
-                val (x, y) = Pct2Abs(DeviceConfig.PctCoord(block.float("x"), block.float("y")))
-                log("长按 ($x, $y)")
-                onAction?.invoke(TestAction.Click(x, y))
-                ClickUtils.longPress(service, x.toFloat(), y.toFloat(), block.long("duration", 500))
+                val c = blockCoord(block, "COORD", "x", "y")
+                if (c != null) {
+                    val (x, y) = Pct2Abs(DeviceConfig.PctCoord(c.first, c.second))
+                    log("长按 ($x, $y)")
+                    onAction?.invoke(TestAction.Click(x, y))
+                    ClickUtils.longPress(service, x.toFloat(), y.toFloat(), block.long("duration", 500))
+                }
             }
             FlowTypes.WAIT -> delay(block.long("ms", block.long("duration", 1000)))
             FlowTypes.SWIPE -> {
-                val (sx, sy) = Pct2Abs(DeviceConfig.PctCoord(block.float("x"), block.float("y")))
-                val (ex, ey) = Pct2Abs(DeviceConfig.PctCoord(block.float("end_x"), block.float("end_y")))
-                ClickUtils.swipe(service, sx.toFloat(), sy.toFloat(), ex.toFloat(), ey.toFloat(), block.long("duration", 300))
+                val from = blockCoord(block, "FROM", "x", "y")
+                val to = blockCoord(block, "TO", "end_x", "end_y")
+                if (from != null && to != null) {
+                    val (sx, sy) = Pct2Abs(DeviceConfig.PctCoord(from.first, from.second))
+                    val (ex, ey) = Pct2Abs(DeviceConfig.PctCoord(to.first, to.second))
+                    ClickUtils.swipe(service, sx.toFloat(), sy.toFloat(), ex.toFloat(), ey.toFloat(), block.long("duration", 300))
+                }
             }
             FlowTypes.DRAG -> {
-                val (sx, sy) = Pct2Abs(DeviceConfig.PctCoord(block.float("x"), block.float("y")))
-                val (ex, ey) = Pct2Abs(DeviceConfig.PctCoord(block.float("end_x"), block.float("end_y")))
-                ClickUtils.longPressDrag(service, sx.toFloat(), sy.toFloat(), ex.toFloat(), ey.toFloat(), block.long("duration", 500))
+                val from = blockCoord(block, "FROM", "x", "y")
+                val to = blockCoord(block, "TO", "end_x", "end_y")
+                if (from != null && to != null) {
+                    val (sx, sy) = Pct2Abs(DeviceConfig.PctCoord(from.first, from.second))
+                    val (ex, ey) = Pct2Abs(DeviceConfig.PctCoord(to.first, to.second))
+                    ClickUtils.longPressDrag(service, sx.toFloat(), sy.toFloat(), ex.toFloat(), ey.toFloat(), block.long("duration", 500))
+                }
             }
             FlowTypes.MULTI_CLICK -> {
-                val coord = DeviceConfig.PctCoord(block.float("x"), block.float("y"))
-                val count = block.int("count", 1).coerceIn(1, 1000)
-                val interval = block.long("interval", 300)
-                for (i in 0 until count) {
-                    click(coord)
-                    delay(interval)
+                val c = blockCoord(block, "COORD", "x", "y")
+                if (c != null) {
+                    val coord = DeviceConfig.PctCoord(c.first, c.second)
+                    val count = block.int("count", 1).coerceIn(1, 1000)
+                    val interval = block.long("interval", 300)
+                    for (i in 0 until count) {
+                        click(coord)
+                        delay(interval)
+                    }
                 }
             }
             FlowTypes.WAIT_PIXEL -> {
-                val argb = try {
-                    val hex = block.str("color").removePrefix("#").removePrefix("0x")
-                    hex.toLong(16).toInt()
-                } catch (_: Exception) { 0 }
                 val tol = block.int("tolerance", 30)
-                val r = (argb shr 16) and 0xFF
-                val g = (argb shr 8) and 0xFF
-                val b = argb and 0xFF
-                val rule = DeviceConfig.ColorRule(
-                    "像素颜色",
-                    { kotlin.math.abs(it - r) <= tol },
-                    { kotlin.math.abs(it - g) <= tol },
-                    { kotlin.math.abs(it - b) <= tol }
-                )
-                waitForColor(
-                    DeviceConfig.PctCoord(block.float("x"), block.float("y")),
-                    rule,
-                    block.long("timeout", 30000),
-                    block.long("interval", 500)
-                )
+                val rule = blockColor(block, "COLOR", "color", tol)
+                val c = blockCoord(block, "COORD", "x", "y")
+                if (rule != null && c != null) {
+                    waitForColor(
+                        DeviceConfig.PctCoord(c.first, c.second),
+                        rule,
+                        block.long("timeout", 30000),
+                        block.long("interval", 500)
+                    )
+                } else {
+                    log("⏭ 等待像素颜色缺少颜色或坐标，跳过")
+                }
             }
             FlowTypes.BACK -> {
                 try { service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) } catch (_: Exception) {}
@@ -2875,21 +2962,24 @@ class DailyRoutine(
             }
             FlowTypes.LOG -> log(block.str("text"))
             FlowTypes.WAIT_OCR -> {
-                waitForOcrText(block.str("text"), areaOf(block.str("area")),
-                    block.long("timeout", 30000), block.long("interval", 500))
+                val area = blockArea(block, "AREA", "area")
+                if (area != null) {
+                    waitForOcrText(block.str("text"), area,
+                        block.long("timeout", 30000), block.long("interval", 500))
+                } else log("⏭ 等待文字缺少区域，跳过")
             }
             FlowTypes.CLICK_OCR -> {
-                val pos = waitForOcrText(block.str("text"), areaOf(block.str("area")),
-                    block.long("timeout", 30000), block.long("interval", 500))
+                val area = blockArea(block, "AREA", "area")
+                val pos = if (area != null) waitForOcrText(block.str("text"), area,
+                    block.long("timeout", 30000), block.long("interval", 500)) else null
                 if (pos != null) {
                     delay(200)
                     clickAbs(pos.first, pos.second)
                 } else {
                     when (block.str("on_missing", "skip")) {
                         "fallback" -> {
-                            val fx = block.str("fx").toFloatOrNull()
-                            val fy = block.str("fy").toFloatOrNull()
-                            if (fx != null && fy != null) click(DeviceConfig.PctCoord(fx, fy))
+                            val fb = blockCoord(block, "FALLBACK", "fx", "fy")
+                            if (fb != null) click(DeviceConfig.PctCoord(fb.first, fb.second))
                         }
                         "error" -> failStep("未识别到文字「${block.str("text")}」")
                         else -> log("⏭ 未找到文字「${block.str("text")}」，跳过")
@@ -2897,31 +2987,35 @@ class DailyRoutine(
                 }
             }
             FlowTypes.CLICK_OCR_CONFIRMED -> {
-                val area = areaOf(block.str("area")) ?: return
-                clickOcrConfirmed(block.str("text"), area,
-                    DeviceConfig.PctCoord(block.float("x"), block.float("y")), block.long("timeout", 5000))
+                val area = blockArea(block, "AREA", "area")
+                val pt = blockCoord(block, "POINT", "x", "y")
+                if (area != null && pt != null) {
+                    clickOcrConfirmed(block.str("text"), area,
+                        DeviceConfig.PctCoord(pt.first, pt.second), block.long("timeout", 5000))
+                } else log("⏭ 确认文字缺少区域或兜底坐标，跳过")
             }
             FlowTypes.CLICK_COLOR -> {
-                val rule = colorRuleOf(block.str("rule"))
-                val area = areaOf(block.str("area"))
+                val rule = blockColor(block, "COLOR", "rule")
+                val area = blockArea(block, "AREA", "area")
                 if (rule != null && area != null) {
                     val found = findColorPolling(
                         rule, area, block.long("timeout", 0), block.long("interval", 300),
-                        block.float("min", 0f), areaOf(block.str("exclude"))
+                        block.float("min", 0f), blockArea(block, "EXCLUDE", "exclude")
                     )
                     if (found != null) {
                         clickAbs(found.first, found.second)
                     } else {
+                        val fb = blockCoord(block, "FALLBACK", "fx", "fy") ?: run {
+                            val fx0 = block.str("fallback_x").trim().toFloatOrNull()
+                            val fy0 = block.str("fallback_y").trim().toFloatOrNull()
+                            if (fx0 != null && fy0 != null) fx0 to fy0 else null
+                        }
                         val missing = block.str("on_missing").ifBlank {
-                            val fx0 = block.str("fallback_x")
-                            val fy0 = block.str("fallback_y")
-                            if (fx0.isNotBlank() && fy0.isNotBlank()) "fallback" else "skip"
+                            if (fb != null) "fallback" else "skip"
                         }
                         when (missing) {
                             "fallback" -> {
-                                val fx = block.str("fx").toFloatOrNull() ?: block.str("fallback_x").toFloatOrNull()
-                                val fy = block.str("fy").toFloatOrNull() ?: block.str("fallback_y").toFloatOrNull()
-                                if (fx != null && fy != null) click(DeviceConfig.PctCoord(fx, fy))
+                                if (fb != null) click(DeviceConfig.PctCoord(fb.first, fb.second))
                             }
                             "error" -> failStep("未检测到颜色「${rule.name}」")
                             else -> log("⏭ 未找到颜色「${rule.name}」，跳过")
@@ -2930,11 +3024,12 @@ class DailyRoutine(
                 }
             }
             FlowTypes.CLICK_OCR_OR_COLOR -> {
-                var pos = waitForOcrText(block.str("text"), areaOf(block.str("ocr_area")),
-                    block.long("timeout", 10000), 1000)
+                val ocrArea = blockArea(block, "OCR_AREA", "ocr_area")
+                var pos = if (ocrArea != null) waitForOcrText(block.str("text"), ocrArea,
+                    block.long("timeout", 10000), 1000) else null
                 if (pos == null) {
-                    val rule = colorRuleOf(block.str("rule"))
-                    val cArea = areaOf(block.str("color_area"))
+                    val rule = blockColor(block, "COLOR", "rule")
+                    val cArea = blockArea(block, "COLOR_AREA", "color_area")
                     if (rule != null && cArea != null) {
                         var byColor = checkColorInArea(cArea, rule)
                         val retry = block.long("retry_ms", 0)
@@ -2967,11 +3062,11 @@ class DailyRoutine(
             }
             FlowTypes.END_MODULE -> throw FlowModuleEnd()
             FlowTypes.WAIT_COLOR -> {
-                val rule = colorRuleOf(block.str("rule"))
-                val area = areaOf(block.str("area"))
+                val rule = blockColor(block, "COLOR", "rule")
+                val area = blockArea(block, "AREA", "area")
                 if (rule != null && area != null) {
                     waitForColorInArea(area, rule, block.long("timeout", 30000), block.long("interval", 500))
-                }
+                } else log("⏭ 等待颜色缺少颜色或区域，跳过")
             }
             FlowTypes.WAIT_LOADING -> waitWhileLoading(block.long("timeout", 90000))
             FlowTypes.WAIT_BATTLE_END -> {

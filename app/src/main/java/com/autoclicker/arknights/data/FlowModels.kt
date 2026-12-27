@@ -20,14 +20,18 @@ data class FlowBlock(
     val cond: FlowCondition? = null,
     val children: List<FlowBlock> = emptyList(),
     val elseChildren: List<FlowBlock> = emptyList(),
-    val disabled: Boolean = false
+    val disabled: Boolean = false,
+    /** 命名输入端口（v3.68 起：坐标/区域/颜色值等），值为值积木的表达式树 */
+    val inputs: Map<String, FlowCondition>? = null
 )
 
 /** 条件表达式（用于 ac_if / ac_while 和条件积木） */
 data class FlowCondition(
     val type: String = "",
     val fields: Map<String, String> = emptyMap(),
-    val args: List<FlowCondition> = emptyList()
+    val args: List<FlowCondition> = emptyList(),
+    /** 命名输入端口（条件积木/值积木用：AREA、COLOR、AREA_A…） */
+    val inputs: Map<String, FlowCondition>? = null
 ) {
     /** Blockly 的 cond_* 积木可选有 disabled 状态；条件一般不用，先保留简单结构 */
     fun normalized(): FlowCondition = this
@@ -88,6 +92,11 @@ object FlowTypes {
     const val END_MODULE = "ac_end_module"
     const val NUMBER = "ac_number"
     const val ROUND = "ac_round"
+
+    // ---- 值积木（v3.68）----
+    const val V_COORD = "v_coord"
+    const val V_AREA = "v_area"
+    const val V_COLOR = "v_color"
 }
 
 /** 条件 type 常量 */

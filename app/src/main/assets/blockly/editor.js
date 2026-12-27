@@ -22,6 +22,10 @@
     return { type: 'field_dropdown', name: name, options: options };
   }
 
+  function inputValue(name, check) {
+    return { type: 'input_value', name: name, check: check };
+  }
+
   function simple(type, label, args, colour) {
     BLOCK_TITLES[type] = titleOf(label);
     return {
@@ -94,32 +98,45 @@
     return head.replace(/[「」（）()%：:，,。]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14);
   }
 
+  var VALUE_COLOUR = 265;
+
   var defs = [
+    // ============ 值积木（v3.68） ============
+    {
+      type: 'v_coord', message0: '坐标 x:%1 y:%2', args0: [
+        fieldInput('x', '50'), fieldInput('y', '50')
+      ], colour: VALUE_COLOUR, output: 'Coord', tooltip: '坐标（屏幕百分比）'
+    },
+    {
+      type: 'v_area', message0: '区域 左:%1 上:%2 右:%3 下:%4', args0: [
+        fieldInput('l', '0'), fieldInput('t', '0'), fieldInput('r', '100'), fieldInput('b', '100')
+      ], colour: VALUE_COLOUR, output: 'Area', tooltip: '区域（屏幕百分比）'
+    },
+    {
+      type: 'v_color', message0: '颜色 %1', args0: [
+        fieldInput('color', '#FFFFFF')
+      ], colour: VALUE_COLOUR, output: 'Color', tooltip: '颜色值（#RRGGBB）'
+    },
+
     // ============ 动作 ============
-    simple('ac_click', '点击 x:%1 y:%2', [
-      fieldInput('x', '50'), fieldInput('y', '50')
-    ], ACTION),
-    simple('ac_long_press', '长按 x:%1 y:%2 %3 毫秒', [
-      fieldInput('x', '50'), fieldInput('y', '50'), fieldInput('duration', '500')
+    simple('ac_click', '点击 %1', [inputValue('COORD', 'Coord')], ACTION),
+    simple('ac_long_press', '长按 %1 %2 毫秒', [
+      inputValue('COORD', 'Coord'), fieldInput('duration', '500')
     ], ACTION),
     simple('ac_wait', '等待 %1 毫秒', [
       fieldInput('ms', '1000')
     ], ACTION),
-    simple('ac_swipe', '滑动 (%1,%2) → (%3,%4) %5 毫秒', [
-      fieldInput('x', '50'), fieldInput('y', '50'),
-      fieldInput('end_x', '50'), fieldInput('end_y', '30'), fieldInput('duration', '300')
+    simple('ac_swipe', '滑动 %1 → %2 %3 毫秒', [
+      inputValue('FROM', 'Coord'), inputValue('TO', 'Coord'), fieldInput('duration', '300')
     ], ACTION),
-    simple('ac_drag', '长按拖动 (%1,%2) → (%3,%4) %5 毫秒', [
-      fieldInput('x', '50'), fieldInput('y', '50'),
-      fieldInput('end_x', '50'), fieldInput('end_y', '30'), fieldInput('duration', '500')
+    simple('ac_drag', '长按拖动 %1 → %2 %3 毫秒', [
+      inputValue('FROM', 'Coord'), inputValue('TO', 'Coord'), fieldInput('duration', '500')
     ], ACTION),
-    simple('ac_multi_click', '连点 x:%1 y:%2 %3 次 间隔 %4 毫秒', [
-      fieldInput('x', '50'), fieldInput('y', '50'),
-      fieldInput('count', '2'), fieldInput('interval', '300')
+    simple('ac_multi_click', '连点 %1 %2 次 间隔 %3 毫秒', [
+      inputValue('COORD', 'Coord'), fieldInput('count', '2'), fieldInput('interval', '300')
     ], ACTION),
-    simple('ac_wait_pixel', '等待颜色 %1 在 (%2,%3) 容差 %4 最多 %5 毫秒', [
-      fieldInput('color', '#FFFFFFFF'),
-      fieldInput('x', '50'), fieldInput('y', '50'),
+    simple('ac_wait_pixel', '等待颜色 %1 在 %2 容差 %3 最多 %4 毫秒', [
+      inputValue('COLOR', 'Color'), inputValue('COORD', 'Coord'),
       fieldInput('tolerance', '30'), fieldInput('timeout', '30000')
     ], RECOG),
     simple('ac_press_back', '按返回键', [], ACTION),
@@ -128,33 +145,33 @@
     ], ACTION),
 
     // ============ 识别 / 等待 ============
-    simple('ac_wait_ocr', '等待文字「%1」区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
-      fieldInput('text', '基建'), fieldInput('area', '0,0,100,100'),
+    simple('ac_wait_ocr', '等待文字「%1」在 %2 最多 %3 毫秒 每 %4 毫秒检测', [
+      fieldInput('text', '基建'), inputValue('AREA', 'Area'),
       fieldInput('timeout', '30000'), fieldInput('interval', '500')
     ], RECOG),
-    simple('ac_click_ocr', '点击文字「%1」区域 %2 最多 %3 毫秒 每 %4 毫秒；找不到 %5 坐标 %6,%7', [
-      fieldInput('text', '基建'), fieldInput('area', '0,0,100,100'),
+    simple('ac_click_ocr', '点击文字「%1」在 %2 最多 %3 毫秒 每 %4 毫秒；找不到 %5 点 %6', [
+      fieldInput('text', '基建'), inputValue('AREA', 'Area'),
       fieldInput('timeout', '30000'), fieldInput('interval', '500'),
-      dropdown('on_missing', ON_MISSING), fieldInput('fx', ''), fieldInput('fy', '')
+      dropdown('on_missing', ON_MISSING), inputValue('FALLBACK', 'Coord')
     ], RECOG),
-    simple('ac_click_ocr_confirmed', '确认文字「%1」区域 %2 后点击 (%3,%4) 最多 %5 毫秒', [
-      fieldInput('text', '首页'), fieldInput('area', '0,0,100,100'),
-      fieldInput('x', '10'), fieldInput('y', '4'), fieldInput('timeout', '5000')
+    simple('ac_click_ocr_confirmed', '确认文字「%1」在 %2 后点击 %3 最多 %4 毫秒', [
+      fieldInput('text', '首页'), inputValue('AREA', 'Area'),
+      inputValue('POINT', 'Coord'), fieldInput('timeout', '5000')
     ], RECOG),
-    simple('ac_click_color', '颜色搜索点击 %1 区域 %2 最多 %3 毫秒 每 %4 毫秒（密度≥%5 排除 %6）；找不到 %7 坐标 %8,%9', [
-      dropdown('rule', RULE_OPTIONS), fieldInput('area', '0,0,100,100'),
+    simple('ac_click_color', '颜色 %1 在 %2 最多 %3 毫秒 每 %4 毫秒（密度≥%5 排除 %6）；找不到 %7 点 %8', [
+      inputValue('COLOR', 'Color'), inputValue('AREA', 'Area'),
       fieldInput('timeout', '0'), fieldInput('interval', '300'),
-      fieldInput('min', ''), fieldInput('exclude', ''),
-      dropdown('on_missing', ON_MISSING), fieldInput('fx', ''), fieldInput('fy', '')
+      fieldInput('min', ''), inputValue('EXCLUDE', 'Area'),
+      dropdown('on_missing', ON_MISSING), inputValue('FALLBACK', 'Coord')
     ], RECOG),
-    simple('ac_wait_color', '等待颜色 %1 区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
-      dropdown('rule', RULE_OPTIONS), fieldInput('area', '0,0,100,100'),
+    simple('ac_wait_color', '等待颜色 %1 在 %2 最多 %3 毫秒 每 %4 毫秒检测', [
+      inputValue('COLOR', 'Color'), inputValue('AREA', 'Area'),
       fieldInput('timeout', '30000'), fieldInput('interval', '500')
     ], RECOG),
-    simple('ac_click_ocr_or_color', '点文字「%1」区域 %2 最多 %3 毫秒；否则点颜色 %4 区域 %5（等 %6 毫秒再试）；都没有 %7', [
-      fieldInput('text', '访问下位'), fieldInput('ocr_area', '75,74,100,96'),
-      fieldInput('timeout', '10000'), dropdown('rule', RULE_OPTIONS),
-      fieldInput('color_area', '85,88,97,97'), fieldInput('retry_ms', '0'),
+    simple('ac_click_ocr_or_color', '点文字「%1」在 %2 最多 %3 毫秒；否则点颜色 %4 在 %5（等 %6 毫秒再试）；都没有 %7', [
+      fieldInput('text', '访问下位'), inputValue('OCR_AREA', 'Area'),
+      fieldInput('timeout', '10000'), inputValue('COLOR', 'Color'),
+      inputValue('COLOR_AREA', 'Area'), fieldInput('retry_ms', '0'),
       dropdown('on_missing', ON_MISSING_LOOP)
     ], RECOG),
     simple('ac_click_special_tag', '点击优先标签（高级资深干员>…）', [], RECOG),
@@ -219,34 +236,34 @@
     ], MODULE_COLOUR),
 
     // ============ 条件 ============
-    condition('cond_ocr_exists', '识别到文字「%1」区域 %2', [
-      fieldInput('text', '基建'), fieldInput('area', '0,0,100,100')
+    condition('cond_ocr_exists', '识别到文字「%1」在 %2', [
+      fieldInput('text', '基建'), inputValue('AREA', 'Area')
     ]),
-    condition('cond_ocr_wait', '等到文字「%1」区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
-      fieldInput('text', '基建'), fieldInput('area', '0,0,100,100'),
+    condition('cond_ocr_wait', '等到文字「%1」在 %2 最多 %3 毫秒 每 %4 毫秒检测', [
+      fieldInput('text', '基建'), inputValue('AREA', 'Area'),
       fieldInput('timeout', '30000'), fieldInput('interval', '500')
     ]),
-    condition('cond_ocr_wait_any', '等到文字之一「%1」（|分隔）区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
-      fieldInput('text', '获得物资|获得信用'), fieldInput('area', '20,10,80,40'),
+    condition('cond_ocr_wait_any', '等到文字之一「%1」（|分隔）在 %2 最多 %3 毫秒 每 %4 毫秒检测', [
+      fieldInput('text', '获得物资|获得信用'), inputValue('AREA', 'Area'),
       fieldInput('timeout', '3000'), fieldInput('interval', '300')
     ]),
-    condition('cond_color_exists', '识别到颜色 %1 区域 %2', [
-      dropdown('rule', RULE_OPTIONS), fieldInput('area', '0,0,100,100')
+    condition('cond_color_exists', '识别到颜色 %1 在 %2', [
+      inputValue('COLOR', 'Color'), inputValue('AREA', 'Area')
     ]),
-    condition('cond_color_wait', '等到颜色 %1 区域 %2 最多 %3 毫秒 每 %4 毫秒检测', [
-      dropdown('rule', RULE_OPTIONS), fieldInput('area', '0,0,100,100'),
+    condition('cond_color_wait', '等到颜色 %1 在 %2 最多 %3 毫秒 每 %4 毫秒检测', [
+      inputValue('COLOR', 'Color'), inputValue('AREA', 'Area'),
       fieldInput('timeout', '30000'), fieldInput('interval', '500')
     ]),
-    condition('cond_color_ratio', '颜色 %1 区域 %2 占比超过 %3', [
-      dropdown('rule', RULE_OPTIONS), fieldInput('area', '0,0,100,100'),
+    condition('cond_color_ratio', '颜色 %1 在 %2 占比超过 %3', [
+      inputValue('COLOR', 'Color'), inputValue('AREA', 'Area'),
       fieldInput('min', '0.2')
     ]),
-    condition('cond_color_dense', '颜色 %1 在区域 %2（多个用;分隔）密集出现 密度≥%3 排除 %4', [
-      dropdown('rule', RULE_OPTIONS), fieldInput('areas', '0,0,100,100'),
-      fieldInput('min', '0.08'), fieldInput('exclude', '')
+    condition('cond_color_dense', '颜色 %1 在 %2 密集出现 密度≥%3 排除 %4', [
+      inputValue('COLOR', 'Color'), inputValue('AREA', 'Area'),
+      fieldInput('min', '0.08'), inputValue('EXCLUDE', 'Area')
     ]),
     condition('cond_brightness', '区域 %1 平均亮度 %2 %3', [
-      fieldInput('area', '0,0,100,100'),
+      inputValue('AREA', 'Area'),
       dropdown('op', [['大于', '>'], ['小于', '<']]),
       fieldInput('value', '170')
     ]),
@@ -263,12 +280,12 @@
     },
     {
       type: 'cond_ocr_num_cmp',
-      message0: 'OCR数字（%1 区域 %2）%3 OCR数字（%4 区域 %5）', args0: [
+      message0: 'OCR数字（%1 %2）%3 OCR数字（%4 %5）', args0: [
         dropdown('mode_a', [['第一个数字', 'first'], ['卡片价（最右块）', 'card']]),
-        fieldInput('area_a', '90,2,98,8.5'),
+        inputValue('AREA_A', 'Area'),
         dropdown('op', [['>', 'gt'], ['≥', 'ge'], ['<', 'lt'], ['≤', 'le']]),
         dropdown('mode_b', [['第一个数字', 'first'], ['卡片价（最右块）', 'card']]),
-        fieldInput('area_b', '90,2,98,8.5')
+        inputValue('AREA_B', 'Area')
       ], colour: RECOG, output: 'Boolean'
     },
     {
@@ -294,6 +311,9 @@
 
   Blockly.defineBlocksWithJsonArray(defs);
 
+  BLOCK_TITLES['v_coord'] = '坐标';
+  BLOCK_TITLES['v_area'] = '区域坐标';
+  BLOCK_TITLES['v_color'] = '颜色值';
   BLOCK_TITLES['ac_if'] = '如果';
   BLOCK_TITLES['ac_while'] = '当…成立时重复';
   BLOCK_TITLES['ac_repeat'] = '重复 N 次';
@@ -351,6 +371,16 @@
         ]
       },
       {
+        kind: 'category', name: '数据', colour: String(VALUE_COLOUR),
+        contents: [
+          { kind: 'block', type: 'v_coord' },
+          { kind: 'block', type: 'v_area' },
+          { kind: 'block', type: 'v_color' },
+          { kind: 'block', type: 'ac_number' },
+          { kind: 'block', type: 'ac_round' }
+        ]
+      },
+      {
         kind: 'category', name: '条件', colour: String(RECOG),
         contents: [
           { kind: 'block', type: 'cond_ocr_exists' },
@@ -371,9 +401,7 @@
           { kind: 'block', type: 'cond_or' },
           { kind: 'block', type: 'cond_not' },
           { kind: 'block', type: 'cond_true' },
-          { kind: 'block', type: 'cond_false' },
-          { kind: 'block', type: 'ac_number' },
-          { kind: 'block', type: 'ac_round' }
+          { kind: 'block', type: 'cond_false' }
         ]
       }
     ]
@@ -450,6 +478,14 @@
     if (elseBlock) out.elseChildren = chainToFlow(elseBlock);
     var condBlock = block.getInputTargetBlock('COND');
     if (condBlock) out.cond = condToFlow(condBlock);
+    block.inputList.forEach(function (inp) {
+      if (!inp.name || inp.name === 'DO' || inp.name === 'ELSE' || inp.name === 'COND') return;
+      var target = block.getInputTargetBlock(inp.name);
+      if (target) {
+        if (!out.inputs) out.inputs = {};
+        out.inputs[inp.name] = condToFlow(target);
+      }
+    });
     return out;
   }
 
@@ -469,10 +505,19 @@
     depth = depth || 0;
     var out = { type: block.type, fields: getFields(block), args: [] };
     if (depth > 200) return out;
-    ['A', 'B'].forEach(function (name) {
-      var target = block.getInputTargetBlock(name);
-      if (target) out.args.push(condToFlow(target, depth + 1));
+    var named = null;
+    block.inputList.forEach(function (inp) {
+      if (!inp.name) return;
+      var target = block.getInputTargetBlock(inp.name);
+      if (!target) return;
+      if (inp.name === 'A' || inp.name === 'B') {
+        out.args.push(condToFlow(target, depth + 1));
+      } else {
+        if (!named) named = {};
+        named[inp.name] = condToFlow(target, depth + 1);
+      }
     });
+    if (named) out.inputs = named;
     return out;
   }
 
@@ -492,6 +537,11 @@
     if (b.children && b.children.length) inputs.DO = { block: chainToBlockly(b.children) };
     if (b.elseChildren && b.elseChildren.length) inputs.ELSE = { block: chainToBlockly(b.elseChildren) };
     if (b.cond) inputs.COND = { block: condToBlockly(b.cond) };
+    if (b.inputs) {
+      for (var n in b.inputs) {
+        if (b.inputs[n] && !inputs[n]) inputs[n] = { block: condToBlockly(b.inputs[n]) };
+      }
+    }
     if (Object.keys(inputs).length) out.inputs = inputs;
     return out;
   }
@@ -519,6 +569,14 @@
         out.inputs[names[i]] = { block: condToBlockly(arg) };
       }
     });
+    if (c.inputs) {
+      for (var n in c.inputs) {
+        if (c.inputs[n]) {
+          if (!out.inputs) out.inputs = {};
+          out.inputs[n] = { block: condToBlockly(c.inputs[n]) };
+        }
+      }
+    }
     return out;
   }
 
@@ -547,16 +605,163 @@
     return out;
   }
 
+  // ---- v3.68 旧字段 → 值积木输入 的自动迁移 ----
+
+  function isBlank(v) {
+    return v === undefined || v === null || String(v).trim() === '';
+  }
+
+  function makeCoord(x, y) {
+    return { type: 'v_coord', fields: { x: String(x), y: String(y) } };
+  }
+
+  function makeArea(l, t, r, b) {
+    return { type: 'v_area', fields: { l: String(l), t: String(t), r: String(r), b: String(b) } };
+  }
+
+  function makeAreaFromString(text) {
+    var p = String(text === undefined || text === null ? '' : text).split(',').map(function (x) { return x.trim(); });
+    if (p.length !== 4) return null;
+    return makeArea(p[0], p[1], p[2], p[3]);
+  }
+
+  function makeColor(v) {
+    return { type: 'v_color', fields: { color: RULE_HEX[v] || String(v) } };
+  }
+
+  function takeCoord(fields, inputs, name, xKey, yKey) {
+    if (!inputs[name] && fields[xKey] !== undefined && fields[yKey] !== undefined) {
+      inputs[name] = makeCoord(fields[xKey], fields[yKey]);
+    }
+    delete fields[xKey];
+    delete fields[yKey];
+  }
+
+  function takeArea(fields, inputs, name, key) {
+    if (!inputs[name] && fields[key] !== undefined) {
+      var a = makeAreaFromString(fields[key]);
+      if (a) inputs[name] = a;
+    }
+    delete fields[key];
+  }
+
+  function takeColor(fields, inputs, name, key) {
+    if (!inputs[name] && fields[key] !== undefined) {
+      inputs[name] = makeColor(fields[key]);
+    }
+    delete fields[key];
+  }
+
+  function migrateBlockFields(type, fields, inputs) {
+    switch (type) {
+      case 'ac_click':
+      case 'ac_long_press':
+      case 'ac_multi_click':
+        takeCoord(fields, inputs, 'COORD', 'x', 'y');
+        break;
+      case 'ac_swipe':
+      case 'ac_drag':
+        takeCoord(fields, inputs, 'FROM', 'x', 'y');
+        takeCoord(fields, inputs, 'TO', 'end_x', 'end_y');
+        break;
+      case 'ac_wait_pixel':
+        takeCoord(fields, inputs, 'COORD', 'x', 'y');
+        takeColor(fields, inputs, 'COLOR', 'color');
+        break;
+      case 'ac_wait_ocr':
+        takeArea(fields, inputs, 'AREA', 'area');
+        break;
+      case 'ac_click_ocr':
+        takeArea(fields, inputs, 'AREA', 'area');
+        takeCoord(fields, inputs, 'FALLBACK', 'fx', 'fy');
+        break;
+      case 'ac_click_ocr_confirmed':
+        takeArea(fields, inputs, 'AREA', 'area');
+        takeCoord(fields, inputs, 'POINT', 'x', 'y');
+        break;
+      case 'ac_click_color':
+        takeColor(fields, inputs, 'COLOR', 'rule');
+        takeArea(fields, inputs, 'AREA', 'area');
+        if (!inputs.EXCLUDE && !isBlank(fields.exclude)) {
+          var ex = makeAreaFromString(fields.exclude);
+          if (ex) inputs.EXCLUDE = ex;
+        }
+        delete fields.exclude;
+        takeCoord(fields, inputs, 'FALLBACK', 'fx', 'fy');
+        break;
+      case 'ac_wait_color':
+        takeColor(fields, inputs, 'COLOR', 'rule');
+        takeArea(fields, inputs, 'AREA', 'area');
+        break;
+      case 'ac_click_ocr_or_color':
+        takeArea(fields, inputs, 'OCR_AREA', 'ocr_area');
+        takeColor(fields, inputs, 'COLOR', 'rule');
+        takeArea(fields, inputs, 'COLOR_AREA', 'color_area');
+        break;
+      case 'cond_ocr_exists':
+      case 'cond_ocr_wait':
+      case 'cond_ocr_wait_any':
+        takeArea(fields, inputs, 'AREA', 'area');
+        break;
+      case 'cond_color_exists':
+      case 'cond_color_wait':
+      case 'cond_color_ratio':
+        takeColor(fields, inputs, 'COLOR', 'rule');
+        takeArea(fields, inputs, 'AREA', 'area');
+        break;
+      case 'cond_color_dense':
+        takeColor(fields, inputs, 'COLOR', 'rule');
+        if (!inputs.EXCLUDE && !isBlank(fields.exclude)) {
+          var ex2 = makeAreaFromString(fields.exclude);
+          if (ex2) inputs.EXCLUDE = ex2;
+        }
+        delete fields.exclude;
+        if (!inputs.AREA && !isBlank(fields.areas)) {
+          var a2 = makeAreaFromString(fields.areas);
+          if (a2) inputs.AREA = a2;
+        }
+        delete fields.areas;
+        break;
+      case 'cond_brightness':
+        takeArea(fields, inputs, 'AREA', 'area');
+        break;
+      case 'cond_ocr_num_cmp':
+        takeArea(fields, inputs, 'AREA_A', 'area_a');
+        takeArea(fields, inputs, 'AREA_B', 'area_b');
+        break;
+      case 'v_color':
+        if (fields.color === undefined && fields.value !== undefined) {
+          fields.color = fields.value;
+          delete fields.value;
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
   function sanitizeBlocks(blocks) {
     if (!blocks || !blocks.length) return [];
     var out = [];
     blocks.forEach(function (b) {
       if (!b || !knownBlock(b.type)) return;
-      var c = { id: b.id, type: b.type, fields: sanitizeFields(b.type, b.fields) };
+      var fields = sanitizeFields(b.type, b.fields || {});
+      var inputs = {};
+      if (b.inputs) {
+        for (var k in b.inputs) inputs[k] = b.inputs[k];
+      }
+      migrateBlockFields(b.type, fields, inputs);
+      var c = { id: b.id, type: b.type, fields: fields };
       if (b.disabled) c.disabled = true;
       if (b.children) c.children = sanitizeBlocks(b.children);
       if (b.elseChildren) c.elseChildren = sanitizeBlocks(b.elseChildren);
       if (b.cond && knownBlock(b.cond.type)) c.cond = sanitizeCond(b.cond);
+      var cleanInputs = {};
+      for (var key in inputs) {
+        var node = sanitizeCond(inputs[key]);
+        if (node) cleanInputs[key] = node;
+      }
+      if (Object.keys(cleanInputs).length) c.inputs = cleanInputs;
       out.push(c);
     });
     return out;
@@ -564,10 +769,64 @@
 
   function sanitizeCond(c) {
     if (!c || !knownBlock(c.type)) return null;
-    var out = { type: c.type, fields: c.fields || {} };
-    if (c.args) {
-      out.args = c.args.map(sanitizeCond).filter(function (x) { return !!x; });
+    var fields = {};
+    if (c.fields) {
+      for (var k in c.fields) fields[k] = c.fields[k];
     }
+    var inputs = {};
+    if (c.inputs) {
+      for (var k2 in c.inputs) inputs[k2] = c.inputs[k2];
+    }
+
+    // 旧流程：颜色密集条件可能带多个区域（分号分隔），迁移成多个单区域条件的 或
+    if (c.type === 'cond_color_dense' && fields.areas !== undefined) {
+      var segs = String(fields.areas).split(';').map(function (x) { return x.trim(); }).filter(function (x) { return x.length > 0; });
+      var colorNode = inputs.COLOR || (fields.rule !== undefined ? makeColor(fields.rule) : null);
+      var exclNode = inputs.EXCLUDE || (!isBlank(fields.exclude) ? makeAreaFromString(fields.exclude) : null);
+      delete fields.areas;
+      delete fields.rule;
+      delete fields.exclude;
+      if (segs.length > 1) {
+        var parts = [];
+        segs.forEach(function (seg) {
+          var area = makeAreaFromString(seg);
+          if (!area) return;
+          var nd = { type: 'cond_color_dense', fields: {}, inputs: {} };
+          for (var fk in fields) nd.fields[fk] = fields[fk];
+          if (colorNode) nd.inputs.COLOR = colorNode;
+          if (exclNode) nd.inputs.EXCLUDE = exclNode;
+          nd.inputs.AREA = area;
+          var s2 = sanitizeCond(nd);
+          if (s2) parts.push(s2);
+        });
+        if (!parts.length) return null;
+        if (parts.length === 1) return parts[0];
+        // Blockly 的 或 只有两个输入：多个时嵌套成二叉树
+        var node = parts[parts.length - 1];
+        for (var pi = parts.length - 2; pi >= 0; pi--) {
+          node = { type: 'cond_or', fields: {}, args: [parts[pi], node] };
+        }
+        return node;
+      } else if (segs.length === 1) {
+        var only = makeAreaFromString(segs[0]);
+        if (only) inputs.AREA = only;
+        if (colorNode) inputs.COLOR = colorNode;
+        if (exclNode) inputs.EXCLUDE = exclNode;
+      }
+    } else {
+      migrateBlockFields(c.type, fields, inputs);
+    }
+
+    var out = { type: c.type, fields: fields };
+    if (c.args) {
+      out.args = c.args.map(function (a) { return sanitizeCond(a); }).filter(function (x) { return !!x; });
+    }
+    var cleanInputs = {};
+    for (var key in inputs) {
+      var node = sanitizeCond(inputs[key]);
+      if (node) cleanInputs[key] = node;
+    }
+    if (Object.keys(cleanInputs).length) out.inputs = cleanInputs;
     return out;
   }
 
@@ -619,6 +878,7 @@
     value: '值', min: '最小占比', color: '颜色值', on_missing: '找不到时',
     op: '比较', module: '模块', mode_a: '取值A', mode_b: '取值B',
     area_a: '区域A', area_b: '区域B', x: 'X', y: 'Y', fx: '兜底X', fy: '兜底Y',
+    l: '左', t: '上', r: '右', b: '下', color: '颜色',
     end_x: '终点X', end_y: '终点Y'
   };
   var NUM_FIELDS = ['duration', 'ms', 'timeout', 'interval', 'count', 'times', 'tolerance', 'retry_ms', 'value', 'min'];
@@ -747,8 +1007,36 @@
       });
     }
 
+    function addAreaFieldsWidget(fl, ft, fr, fb) {
+      var w = el('span', 'pw');
+      w.appendChild(el('span', 'pw-label', '区域'));
+      var box = el('span', 'pw-coord');
+      var inputs = [];
+      [fl, ft, fr, fb].forEach(function (ff, i) {
+        box.appendChild(el('span', 'pw-label', ['左', '上', '右', '下'][i]));
+        var inp = makePill(ff.getValue());
+        box.appendChild(inp);
+        inputs.push(inp);
+      });
+      w.appendChild(box);
+      wrap.appendChild(w);
+      readers.push(function () {
+        return [
+          [fl.name, inputs[0].value.trim()],
+          [ft.name, inputs[1].value.trim()],
+          [fr.name, inputs[2].value.trim()],
+          [fb.name, inputs[3].value.trim()]
+        ];
+      });
+    }
+
     fields.forEach(function (f) {
       if (!f.name || used[f.name]) return;
+      if (f.name === 'l' && byName.t && byName.r && byName.b) {
+        addAreaFieldsWidget(f, byName.t, byName.r, byName.b);
+        used.l = true; used.t = true; used.r = true; used.b = true;
+        return;
+      }
       if (f instanceof Blockly.FieldDropdown) {
         var w = el('span', 'pw');
         w.appendChild(el('span', 'pw-label', FIELD_LABELS[f.name] || f.name));
@@ -810,7 +1098,8 @@
     });
 
     if (!fields.length) {
-      wrap.appendChild(el('span', 'pw-label', '这个积木没有可填的参数'));
+      hidePropPanel();
+      return;
     }
     bar.style.display = 'flex';
   }
@@ -867,23 +1156,71 @@
     compareResult = null;
   }
 
+  function toRgbHex(v) {
+    var h = String(v || '').trim();
+    if (/^#[0-9a-fA-F]{8}$/.test(h)) h = '#' + h.substring(3);
+    if (/^[0-9a-fA-F]{8}$/.test(h)) h = '#' + h.substring(2);
+    if (h.charAt(0) !== '#') h = '#' + h;
+    return h;
+  }
+
   function pointChoices(p) {
     var x = fmtNum(p.x), y = fmtNum(p.y);
-    var color = p.color || '#FFFFFFFF';
+    var color = toRgbHex(p.color || '#FFFFFF');
     return [
-      { label: '点击 x,y', type: 'ac_click', fields: function () { return { x: x, y: y }; } },
-      { label: '长按 x,y', type: 'ac_long_press', fields: function () { return { x: x, y: y, duration: '500' }; } },
-      { label: '等待像素颜色', type: 'ac_wait_pixel', fields: function () { return { color: color, x: x, y: y, tolerance: '30', timeout: '30000' }; } }
+      {
+        label: '点击（带坐标）', type: 'ac_click',
+        fields: function () { return {}; },
+        inputs: function () { return { COORD: makeCoord(x, y) }; }
+      },
+      {
+        label: '长按（带坐标）', type: 'ac_long_press',
+        fields: function () { return { duration: '500' }; },
+        inputs: function () { return { COORD: makeCoord(x, y) }; }
+      },
+      {
+        label: '等待像素颜色', type: 'ac_wait_pixel',
+        fields: function () { return { tolerance: '30', timeout: '30000' }; },
+        inputs: function () { return { COLOR: makeColor(color), COORD: makeCoord(x, y) }; }
+      },
+      {
+        label: '只插入：坐标', type: 'v_coord',
+        fields: function () { return { x: x, y: y }; }
+      },
+      {
+        label: '只插入：颜色值', type: 'v_color',
+        fields: function () { return { color: color }; }
+      }
     ];
   }
 
   function regionChoices(r) {
-    var area = fmtNum(r.l) + ',' + fmtNum(r.t) + ',' + fmtNum(r.r) + ',' + fmtNum(r.b);
+    var l = fmtNum(r.l), t = fmtNum(r.t), rr = fmtNum(r.r), b = fmtNum(r.b);
+    var areaStr = l + ',' + t + ',' + rr + ',' + b;
     return [
-      { label: '点击文字（区域）', type: 'ac_click_ocr', fields: function () { return { text: '', area: area, timeout: '30000', interval: '500', on_missing: 'skip', fx: '', fy: '' }; } },
-      { label: '等待文字（区域）', type: 'ac_wait_ocr', fields: function () { return { text: '', area: area, timeout: '30000', interval: '500' }; } },
-      { label: '确认界面（区域）', type: 'ac_ensure_screen', fields: function () { return { desc: '', features: '|' + area, timeout: '30000' }; } },
-      { label: '颜色搜索点击（区域）', type: 'ac_click_color', fields: function () { return { rule: '确认按钮白', area: area, timeout: '0', interval: '300', min: '', exclude: '', on_missing: 'skip', fx: '', fy: '' }; } }
+      {
+        label: '点击文字（带区域）', type: 'ac_click_ocr',
+        fields: function () { return { text: '', timeout: '30000', interval: '500', on_missing: 'skip' }; },
+        inputs: function () { return { AREA: makeArea(l, t, rr, b) }; }
+      },
+      {
+        label: '等待文字（带区域）', type: 'ac_wait_ocr',
+        fields: function () { return { text: '', timeout: '30000', interval: '500' }; },
+        inputs: function () { return { AREA: makeArea(l, t, rr, b) }; }
+      },
+      {
+        label: '确认界面（区域）', type: 'ac_ensure_screen',
+        fields: function () { return { desc: '', features: '|' + areaStr, timeout: '30000' }; }
+      },
+      {
+        label: '颜色搜索点击（带区域）', type: 'ac_click_color',
+        fields: function () { return { timeout: '0', interval: '300', min: '', on_missing: 'skip' }; },
+        inputs: function () { return { COLOR: makeColor('#FFFFFF'), AREA: makeArea(l, t, rr, b) }; }
+      },
+      {
+        label: '只插入：区域坐标', type: 'v_area',
+        fields: function () { return { l: l, t: t, r: rr, b: b }; }
+      }
     ];
   }
 
@@ -902,7 +1239,7 @@
       var btn = el('button', 'choiceBtn', choice.label);
       btn.addEventListener('click', function () {
         hideChooser();
-        insertBlockAtBlank(choice.type, choice.fields());
+        insertBlockAtBlank(choice.type, choice.fields ? choice.fields() : {}, choice.inputs ? choice.inputs() : null);
       });
       box.appendChild(btn);
     });
@@ -913,28 +1250,31 @@
     document.getElementById('chooser').style.display = 'flex';
   }
 
-  function insertBlockAtBlank(type, fields) {
+  function insertBlockAtBlank(type, fields, inputs) {
     try {
-      var block = workspace.newBlock(type);
-      block.initSvg();
-      block.render();
-      if (fields) {
-        for (var k in fields) {
-          if (block.getField(k)) {
-            try { block.setFieldValue(String(fields[k]), k); } catch (e) {}
-          }
-        }
-      }
+      var spec = { type: type, fields: fields || {} };
+      if (inputs && Object.keys(inputs).length) spec.inputs = inputs;
+      var state = flowToBlocklyBlock(spec);
       var n = workspace.getTopBlocks(false).length;
       var m = workspace.getMetrics ? workspace.getMetrics() : null;
       var left = (m && isFinite(m.viewLeft)) ? m.viewLeft : (workspace.scrollX || 0);
       var top = (m && isFinite(m.viewTop)) ? m.viewTop : (workspace.scrollY || 0);
-      block.moveBy(left + 60 + (n % 4) * 36, top + 60 + (n % 4) * 36);
-      try { block.select(); } catch (e) {}
-      try { if (workspace.centerOnBlock) workspace.centerOnBlock(block.id); } catch (e) {}
-      dirty = true;
-      notifyChanged();
-      showPropPanel(block);
+      var before = {};
+      workspace.getTopBlocks(false).forEach(function (b) { before[b.id] = true; });
+      Blockly.serialization.blocks.append(state, workspace);
+      var block = null;
+      var tops = workspace.getTopBlocks(false);
+      for (var i = 0; i < tops.length; i++) {
+        if (!before[tops[i].id]) { block = tops[i]; break; }
+      }
+      if (block) {
+        block.moveBy(left + 60 + (n % 4) * 36, top + 60 + (n % 4) * 36);
+        try { block.select(); } catch (e) {}
+        try { if (workspace.centerOnBlock) workspace.centerOnBlock(block.id); } catch (e) {}
+        dirty = true;
+        notifyChanged();
+        showPropPanel(block);
+      }
     } catch (err) {
       statusError(err);
     }

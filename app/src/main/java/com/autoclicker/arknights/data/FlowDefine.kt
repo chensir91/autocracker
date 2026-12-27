@@ -29,8 +29,21 @@ object FlowDefine {
 
     private fun log(text: String) = f(FlowTypes.LOG, "text" to text)
 
+    private fun areaVal(area: String): FlowCondition {
+        val p = area.split(",").map { it.trim() }
+        fun g(i: Int, def: String) = p.getOrNull(i)?.takeIf { it.isNotBlank() } ?: def
+        return FlowCondition(
+            type = FlowTypes.V_AREA,
+            fields = mapOf("l" to g(0, "0"), "t" to g(1, "0"), "r" to g(2, "100"), "b" to g(3, "100"))
+        )
+    }
+
     private fun ocrExists(text: String, area: String) =
-        c(FlowConds.OCR_EXISTS, "text" to text, "area" to area)
+        FlowCondition(
+            type = FlowConds.OCR_EXISTS,
+            fields = mapOf("text" to text),
+            inputs = mapOf("AREA" to areaVal(area))
+        )
 
     private fun cOr(a: FlowCondition, b: FlowCondition) = c(FlowConds.OR, args = listOf(a, b))
 
@@ -45,10 +58,13 @@ object FlowDefine {
         FlowBlock(type = FlowTypes.IF, cond = cond, children = then, elseChildren = other)
 
     private fun clickOcr(text: String, area: String) =
-        f(
-            FlowTypes.CLICK_OCR,
-            "text" to text, "area" to area, "timeout" to "300", "interval" to "300",
-            "on_missing" to "skip", "fx" to "", "fy" to ""
+        FlowBlock(
+            type = FlowTypes.CLICK_OCR,
+            fields = mapOf(
+                "text" to text, "timeout" to "300", "interval" to "300",
+                "on_missing" to "skip"
+            ),
+            inputs = mapOf("AREA" to areaVal(area))
         )
 
     /** 按优先级依次判断：找到第一个出现的标签就点它，下一个从“否则”里继续 */

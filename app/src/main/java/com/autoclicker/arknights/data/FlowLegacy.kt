@@ -6,7 +6,7 @@ import java.util.Locale
  * 旧点位方案 <-> 积木流程的转换。
  *
  * v3.61：旧「我的方案」的 ClickPoint 列表全部迁移成 FlowScheme。
- * 迁移后在 UI 里只显示积木流程；旧的 schemes JSON 键保持原样，作为备份。
+ * v3.68：坐标改成「坐标」值积木输入；读取时兼容旧 x/y 字段。
  */
 object FlowLegacy {
 
@@ -16,67 +16,75 @@ object FlowLegacy {
     /** 旧点位坐标是物理像素，转成百分比 */
     private fun px(v: Float, screen: Int): Float = if (screen > 0) v * 100f / screen else v
 
+    private fun coordNode(x: String, y: String): FlowCondition =
+        FlowCondition(type = FlowTypes.V_COORD, fields = mapOf("x" to x, "y" to y))
+
+    /** 取坐标：优先值积木输入，其次旧 x/y 字段 */
+    private fun coordOf(block: FlowBlock, input: String, fx: String, fy: String): Pair<Float, Float>? {
+        block.inputs?.get(input)?.let { node ->
+            val x = node.str("x").trim().toFloatOrNull()
+            val y = node.str("y").trim().toFloatOrNull()
+            if (x != null && y != null) return x to y
+        }
+        val x = block.str(fx).trim().toFloatOrNull()
+        val y = block.str(fy).trim().toFloatOrNull()
+        return if (x != null && y != null) x to y else null
+    }
+
     /** 旧点位方案 -> 积木链 */
     fun pointsToBlocks(points: List<ClickPoint>, screenWidth: Int, screenHeight: Int): List<FlowBlock> {
         return points.mapIndexed { index, p ->
             val x = f(px(p.x, screenWidth))
             val y = f(px(p.y, screenHeight))
+            val ex = f(px(p.endX, screenWidth))
+            val ey = f(px(p.endY, screenHeight))
             val id = "legacy_${index}_${p.order}"
             when (p.type) {
                 OperationType.CLICK -> FlowBlock(
-                    id = id,
-                    type = FlowTypes.CLICK,
-                    fields = mapOf("x" to x, "y" to y)
+                    id = id, type = FlowTypes.CLICK,
+                    inputs = mapOf("COORD" to coordNode(x, y))
                 )
                 OperationType.LONG_PRESS -> FlowBlock(
-                    id = id,
-                    type = FlowTypes.LONG_PRESS,
-                    fields = mapOf("x" to x, "y" to y, "duration" to p.duration.toString())
+                    id = id, type = FlowTypes.LONG_PRESS,
+                    fields = mapOf("duration" to p.duration.toString()),
+                    inputs = mapOf("COORD" to coordNode(x, y))
                 )
                 OperationType.WAIT -> FlowBlock(
-                    id = id,
-                    type = FlowTypes.WAIT,
+                    id = id, type = FlowTypes.WAIT,
                     fields = mapOf("ms" to p.duration.toString())
                 )
                 OperationType.SWIPE -> FlowBlock(
-                    id = id,
-                    type = FlowTypes.SWIPE,
-                    fields = mapOf(
-                        "x" to x, "y" to y,
-                        "end_x" to f(px(p.endX, screenWidth)),
-                        "end_y" to f(px(p.endY, screenHeight)),
-                        "duration" to p.duration.toString()
-                    )
+                    id = id, type = FlowTypes.SWIPE,
+                    fields = mapOf("duration" to p.duration.toString()),
+                    inputs = mapOf("FROM" to coordNode(x, y), "TO" to coordNode(ex, ey))
                 )
                 OperationType.LONG_PRESS_DRAG -> FlowBlock(
-                    id = id,
-                    type = FlowTypes.DRAG,
-                    fields = mapOf(
-                        "x" to x, "y" to y,
-                        "end_x" to f(px(p.endX, screenWidth)),
-                        "end_y" to f(px(p.endY, screenHeight)),
-                        "duration" to p.duration.toString()
-                    )
+                    id = id, type = FlowTypes.DRAG,
+                    fields = mapOf("duration" to p.duration.toString()),
+                    inputs = mapOf("FROM" to coordNode(x, y), "TO" to coordNode(ex, ey))
                 )
                 OperationType.WAIT_PIXEL -> FlowBlock(
-                    id = id,
-                    type = FlowTypes.WAIT_PIXEL,
+                    id = id, type = FlowTypes.WAIT_PIXEL,
                     fields = mapOf(
-                        "x" to x, "y" to y,
-                        "color" to String.format(Locale.US, "#%08X", p.targetColor),
                         "tolerance" to p.colorTolerance.toString(),
                         "timeout" to p.timeoutMs.toString(),
                         "interval" to p.checkIntervalMs.toString()
+                    ),
+                    inputs = mapOf(
+                        "COORD" to coordNode(x, y),
+                        "COLOR" to FlowCondition(
+                            type = FlowTypes.V_COLOR,
+                            fields = mapOf("color" to String.format(Locale.US, "#%06X", p.targetColor and 0xFFFFFF))
+                        )
                     )
                 )
                 OperationType.MULTI_CLICK -> FlowBlock(
-                    id = id,
-                    type = FlowTypes.MULTI_CLICK,
+                    id = id, type = FlowTypes.MULTI_CLICK,
                     fields = mapOf(
-                        "x" to x, "y" to y,
                         "count" to p.repeatCount.toString(),
                         "interval" to p.repeatIntervalMs.toString()
-                    )
+                    ),
+                    inputs = mapOf("COORD" to coordNode(x, y))
                 )
             }
         }
@@ -88,30 +96,35 @@ object FlowLegacy {
         var order = 0
         for (b in blocks) {
             if (b.disabled) continue
-            val x = b.float("x") * screenWidth / 100f
-            val y = b.float("y") * screenHeight / 100f
+            val from = coordOf(b, "FROM", "x", "y")
+            val to = coordOf(b, "TO", "end_x", "end_y")
             val point = when (b.type) {
-                FlowTypes.CLICK -> ClickPoint(x, y, ++order, OperationType.CLICK)
-                FlowTypes.LONG_PRESS -> ClickPoint(
-                    x, y, ++order, OperationType.LONG_PRESS,
-                    duration = b.long("duration", 500L)
-                )
+                FlowTypes.CLICK -> {
+                    val c = coordOf(b, "COORD", "x", "y") ?: continue
+                    ClickPoint(c.first * screenWidth / 100f, c.second * screenHeight / 100f,
+                        ++order, OperationType.CLICK)
+                }
+                FlowTypes.LONG_PRESS -> {
+                    val c = coordOf(b, "COORD", "x", "y") ?: continue
+                    ClickPoint(c.first * screenWidth / 100f, c.second * screenHeight / 100f,
+                        ++order, OperationType.LONG_PRESS, duration = b.long("duration", 500L))
+                }
                 FlowTypes.WAIT -> ClickPoint(
                     0f, 0f, ++order, OperationType.WAIT,
                     duration = b.long("ms", b.long("duration", 1000L))
                 )
-                FlowTypes.SWIPE -> ClickPoint(
-                    x, y, ++order, OperationType.SWIPE,
-                    duration = b.long("duration", 300L),
-                    endX = b.float("end_x") * screenWidth / 100f,
-                    endY = b.float("end_y") * screenHeight / 100f
-                )
-                FlowTypes.DRAG -> ClickPoint(
-                    x, y, ++order, OperationType.LONG_PRESS_DRAG,
-                    duration = b.long("duration", 500L),
-                    endX = b.float("end_x") * screenWidth / 100f,
-                    endY = b.float("end_y") * screenHeight / 100f
-                )
+                FlowTypes.SWIPE -> {
+                    if (from == null || to == null) continue
+                    ClickPoint(from.first * screenWidth / 100f, from.second * screenHeight / 100f,
+                        ++order, OperationType.SWIPE, duration = b.long("duration", 300L),
+                        endX = to.first * screenWidth / 100f, endY = to.second * screenHeight / 100f)
+                }
+                FlowTypes.DRAG -> {
+                    if (from == null || to == null) continue
+                    ClickPoint(from.first * screenWidth / 100f, from.second * screenHeight / 100f,
+                        ++order, OperationType.LONG_PRESS_DRAG, duration = b.long("duration", 500L),
+                        endX = to.first * screenWidth / 100f, endY = to.second * screenHeight / 100f)
+                }
                 else -> null
             }
             if (point != null) result.add(point)
