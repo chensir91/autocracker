@@ -939,6 +939,16 @@
     return !!(Blockly.Blocks && Blockly.Blocks[type]);
   }
 
+  // 这些是带输出连接的值/条件积木，不能出现在语句链（顶层/children）里
+  function isValueType(type) {
+    return typeof type === 'string' && (
+      type.indexOf('v_') === 0 ||
+      type.indexOf('cond_') === 0 ||
+      type === 'ac_number' ||
+      type === 'ac_round'
+    );
+  }
+
   // 过滤掉已删除的旧积木（例如 v3.61~v3.64 的日常模块阶段积木）
   function sanitizeFields(type, fields) {
     var out = {};
@@ -1116,6 +1126,9 @@
     var out = [];
     blocks.forEach(function (b) {
       if (!b || !knownBlock(b.type)) return;
+      // 用户拖到画布上但没接进插槽的值积木（典型的 v_area）会被当成步骤；
+      // 语句链里不能有它，直接忽略，避免加载时报 missing previous connection
+      if (isValueType(b.type)) return;
       var fields = sanitizeFields(b.type, b.fields || {});
       var inputs = {};
       if (b.inputs) {
@@ -1215,11 +1228,11 @@
       if (b.type === 'flow_start') {
         if (!startId && b.id) startId = b.id;
         (b.children || []).forEach(function (c) {
-          if (c && c.type !== 'flow_start' && c.type !== 'proc_def') out.push(c);
+          if (c && c.type !== 'flow_start' && c.type !== 'proc_def' && !isValueType(c.type)) out.push(c);
         });
         return;
       }
-      if (b.type === 'proc_def') return;
+      if (b.type === 'proc_def' || isValueType(b.type)) return;
       out.push(b);
     });
     if (!startId) startId = makeBlockId('start');
@@ -1309,6 +1322,8 @@
     var result = [];
     workspace.getTopBlocks(true).forEach(function (b) {
       if (b.type === 'proc_def') return;
+      // 漂浮在画布上的值积木不参与流程链（它应该接在某个插槽里）
+      if (b.outputConnection || isValueType(b.type)) return;
       result = result.concat(chainToFlow(b));
     });
     return normalizeFlowList(result);
