@@ -391,11 +391,16 @@
     }
     return true;
   }
-  function addDefaultTextBlock(b) {
+  function addDefaultTextBlock(b, tries) {
     if (!b || TEXT_DEFAULTS[b.type] === undefined) return;
+    tries = tries || 0;
     setTimeout(function () {
       try {
         if (!b || (b.isDisposed && b.isDisposed())) return;
+        if (tries < 20 && b.isDragging && b.isDragging()) {
+          addDefaultTextBlock(b, tries + 1);
+          return;
+        }
         var inp = b.getInput('TEXT');
         if (!inp || !inp.connection) return;
         if (inp.connection.targetBlock()) return;
@@ -406,7 +411,7 @@
           inp.connection.connect(txt.outputConnection);
         }
       } catch (e) {}
-    }, 0);
+    }, tries ? 100 : 0);
   }
 
   function getProcDefs() {
@@ -499,6 +504,7 @@
         ? p.map(function (x) { return x.name + '(' + typeLabel(x.type) + ')'; }).join(', ')
         : '无';
       f.setValue('参数：' + body + '（全局）');
+      if (this.rendered) { try { this.queueRender(); } catch (e) {} }
     }
   };
 
@@ -518,7 +524,11 @@
         field.setValidator((function (blk) {
           return function (v) {
             if (blk && !loadingFlow && !procRefreshing) {
-              try { blk.refreshProcShape_(v); } catch (e) {}
+              setTimeout(function () {
+                try {
+                  if (blk && !(blk.isDisposed && blk.isDisposed())) blk.refreshProcShape_(v);
+                } catch (e) {}
+              }, 0);
             }
             return v;
           };
@@ -559,6 +569,12 @@
           try { inp.connection.connect(oldBlocks[k].outputConnection); } catch (e) {}
         }
       }
+      // 动态加/删输入后要重新初始化字段 SVG，再排队重绘（否则真机上
+      // Drawer.layoutField_ 会拿到 null 的 field.getSvgRoot() 报错）
+      if (this.rendered) {
+        try { this.initSvg(); } catch (e) {}
+        try { this.queueRender(); } catch (e) {}
+      }
     },
     refreshProcShape_: function (procId) {
       var id = '';
@@ -576,10 +592,11 @@
   function refreshProcCatalog() {
     if (!workspace || loadingFlow || procRefreshing) return;
     procRefreshing = true;
+    var deferred = false;
     try {
-      if (Blockly.Events && Blockly.Events.disable) Blockly.Events.disable();
       workspace.getAllBlocks(false).forEach(function (cb) {
         if (cb.type !== 'proc_call') return;
+        if (cb.isDragging && cb.isDragging()) { deferred = true; return; }
         var f = cb.getField('proc');
         if (!f) return;
         f.generatedOptions = null;
@@ -600,7 +617,7 @@
       });
     } finally {
       procRefreshing = false;
-      if (Blockly.Events && Blockly.Events.enable) Blockly.Events.enable();
+      if (deferred) scheduleProcRefresh();
     }
   }
 
@@ -736,6 +753,30 @@
       }
     };
   }
+
+  // 渲染兜底（v3.70）：动态加字段后如果某字段还没 SVG 根，先重新初始化该积木再继续绘制。
+  // 真机报错点：Drawer.layoutField_ 里 field.getSvgRoot() 为 null。
+  (function () {
+    try {
+      var DrawerCtor = Blockly.blockRendering && Blockly.blockRendering.Drawer;
+      var proto = DrawerCtor && DrawerCtor.prototype;
+      if (!proto || typeof proto.layoutField_ !== 'function') return;
+      var origLayoutField = proto.layoutField_;
+      proto.layoutField_ = function (field) {
+        try {
+          var f = field && field.field;
+          if (f && typeof f.getSvgRoot === 'function' && !f.getSvgRoot()) {
+            var b = f.getSourceBlock ? f.getSourceBlock() : null;
+            if (b && b.rendered && typeof b.initSvg === 'function') {
+              b.initSvg();
+              if (typeof b.queueRender === 'function') b.queueRender();
+            }
+          }
+        } catch (err) {}
+        return origLayoutField.call(this, field);
+      };
+    } catch (err) {}
+  })();
 
   var workspace = Blockly.inject('blocklyDiv', {
     toolbox: toolbox,
